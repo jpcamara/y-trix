@@ -26,9 +26,14 @@ async function openPeer (browser, room, peer) {
   return page
 }
 
+// (the keys of a Mac that move and delete by word and line)
+const mac = process.platform === 'darwin'
+const MORE_MOVES = mac ? ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Meta+ArrowLeft', 'Meta+ArrowRight', 'Control+a', 'Control+e'] : ['Control+ArrowLeft', 'Control+ArrowRight']
+const MORE_DELETES = mac ? ['Alt+Backspace', 'Alt+Delete', 'Meta+Backspace', 'Control+k', 'Control+t'] : ['Control+Backspace', 'Control+Delete']
+
 for (const wild of [false, true]) {
   for (const seed0 of (process.env.TWO_SEEDS || '1,2').split(',').map(Number)) {
-    test(`trix: two people in two pages, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ browser }) => {
+    test(`trix: two people in two pages, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ browser, browserName }) => {
       test.setTimeout(180000)
       let seed = seed0 * 7919 + (wild ? 13 : 0) + 1
       const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
@@ -60,7 +65,7 @@ for (const wild of [false, true]) {
           log.push(`${who} Enter`)
           await page.keyboard.press(rand(4) === 0 ? 'Shift+Enter' : 'Enter')
         } else if (r < 66) {
-          const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
+          const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].concat(MORE_MOVES))
           const n = key.startsWith('Arrow') ? 1 + rand(6) : 1
           log.push(`${who} ${key} x${n}`)
           for (let k = 0; k < n; k++) await page.keyboard.press(key)
@@ -76,6 +81,27 @@ for (const wild of [false, true]) {
           const name = pick(['bullet', 'number', 'quote', 'heading1', 'code', 'increaseNestingLevel', 'decreaseNestingLevel', 'bold', 'italic', 'strike'])
           log.push(`${who} ${name}`)
           await page.locator(`trix-toolbar [data-trix-attribute=${name}], trix-toolbar [data-trix-action=${name}]`).first().click({ timeout: 600 }).catch(() => {})
+        } else if (r < 85 && browserName !== 'firefox') {
+          // a paste, plain or with formats and blocks (Firefox does not hand a paste event made by a script to Trix)
+          const a = String.fromCharCode(next[who]++); const b = String.fromCharCode(next[who]++)
+          typed[who].push(a, b)
+          const kind = rand(3)
+          log.push(`${who} paste ${a}${b} (${kind})`)
+          await page.evaluate(async ({ a, b, kind }) => {
+            // (not before the browser has told Trix where the key before it left the selection)
+            await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+            const d = new DataTransfer()
+            d.setData('text/plain', kind === 2 ? a + '\n' + b : a + b)
+            if (kind === 1) d.setData('text/html', `<strong>${a}</strong><em>${b}</em>`)
+            if (kind === 2) d.setData('text/html', `<h1>${a}</h1><ul><li>${b}</li></ul>`)
+            const el = window.ytDemo.peers[0].element
+            if (el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))) {
+              const input = new InputEvent('beforeinput', { inputType: 'insertFromPaste', dataTransfer: d, bubbles: true, cancelable: true })
+              if (!input.dataTransfer) Object.defineProperty(input, 'dataTransfer', { value: d })
+              el.dispatchEvent(input)
+            }
+          }, { a, b, kind })
+          await page.waitForTimeout(60)
         } else if (r < 88) {
           if (offline[who] === 0) {
             offline[who] = 3 + rand(8)
@@ -85,7 +111,7 @@ for (const wild of [false, true]) {
         } else if (wild) {
           if (r < 93) {
             const n = 1 + rand(3)
-            const key = pick(['Backspace', 'Backspace', 'Delete'])
+            const key = pick(['Backspace', 'Backspace', 'Delete'].concat(MORE_DELETES))
             log.push(`${who} ${key} x${n}`)
             for (let k = 0; k < n; k++) await page.keyboard.press(key)
           } else if (r < 97) {
