@@ -393,7 +393,14 @@ export class TrixBinding {
       // after Trix (and Safari's late insertFromComposition) have finished
       setTimeout(() => { if (!this.composing) { if (!this.pressed) this.release(); endComposeStep() } }, 0)
     }
-    this.onBlur = () => { if (!this.composing) { this.pressed = false; this.release(); endComposeStep() } }
+    this.onBlur = () => {
+      if (!this.composing) { this.pressed = false; this.release(); endComposeStep(); return }
+      // (A composition does not outlive the focus. The browser says that it
+      // ended, before the blur or right after it, except when the editor
+      // was taken out of the page while a word was being composed: put back,
+      // it went on holding the others' changes back for good.)
+      setTimeout(() => { if (this.composing && !this.destroyed && !this.isFocused()) this.onCompositionEnd() }, 0)
+    }
     element.addEventListener('compositionstart', this.onCompositionStart)
     element.addEventListener('compositionend', this.onCompositionEnd)
     element.addEventListener('blur', this.onBlur)

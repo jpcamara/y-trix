@@ -345,3 +345,18 @@ test('trix: a binding made right after the editor is put in the page, before tri
   await page.keyboard.type('Now. ')
   expect(await converge(page, 3)).toContain('Now. Hello')
 })
+
+test('trix: an editor taken out of the page and put back while a word is being composed shows the others\' changes again', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the input method is driven through the DevTools protocol')
+  await open(page)
+  await caret(page, 0, 5)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
+  await page.waitForTimeout(100)
+  // (the browser then never says that the composition ended)
+  await page.evaluate(() => { const el = window.ytDemo.peers[0].element; const parent = el.parentNode; const next = el.nextSibling; el.remove(); parent.insertBefore(el, next) })
+  await page.waitForTimeout(100)
+  await page.evaluate(() => { const b = window.ytDemo.peers[1]; b.doc.transact(() => b.doc.getText('trix').insert(0, 'WWWW'), 'a peer') })
+  await expect.poll(() => page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString())).toContain('WWWWHelloにほ world')
+  expect(await page.evaluate(() => window.ytDemo.peers[0].binding.held)).toBe(false)
+})
