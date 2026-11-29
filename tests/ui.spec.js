@@ -31,7 +31,9 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
       for (let i = 0; i < n; i++) {
         const p = window.ytDemo.peers[1 + rand(2)]
         const t = p.doc.getText('trix')
-        const units = t.toString()
+        // (an attachment counts for one, which toString() leaves out: a place worked out without it could be inside an emoji, and a
+        // change made there by hand leaves the documents unequal, UI_SEEDS=7012)
+        const units = t.toDelta().map((op) => (typeof op.insert === 'string' ? op.insert : '\ufffc')).join('')
         const low = (k) => k > 0 && k < units.length && units.charCodeAt(k) >= 0xdc00 && units.charCodeAt(k) <= 0xdfff
         const snap = (k) => (low(k) ? k + 1 : k)
         const pos = snap(rand(t.length))
