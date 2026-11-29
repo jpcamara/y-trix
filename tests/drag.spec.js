@@ -5,6 +5,7 @@
 import { test, expect } from '@playwright/test'
 import { open, text, converge, consistent, rendered } from './helpers.js'
 
+const FIG = '<figure data-trix-attachment="{&quot;contentType&quot;:&quot;image/gif&quot;,&quot;filename&quot;:&quot;a.gif&quot;,&quot;filesize&quot;:43,&quot;height&quot;:20,&quot;url&quot;:&quot;data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7&quot;,&quot;width&quot;:20}" data-trix-content-type="image/gif" class="attachment attachment--preview"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="20" height="20"></figure>'
 const at = (page, pos) => page.evaluate((pos) => {
   const rect = window.ytDemo.peers[0].editor.getClientRectAtPosition(pos)
   return rect ? { x: rect.left, y: rect.top + rect.height / 2 } : { x: 0, y: -1 }
@@ -212,6 +213,47 @@ for (const seed0 of (process.env.DRAG_SEEDS || '1,2,3').split(',').filter(Boolea
     const all = Array.from(blocks.join('').replace(/ /g, '')).concat(theirs)
     expect(all.filter((ch) => count(ch) > 1), 'there twice: ' + JSON.stringify(out)).toEqual([])
     expect(all.filter((ch) => count(ch) === 0 && !deleted.includes(ch)), 'gone: ' + JSON.stringify(out)).toEqual([])
+    expect(await consistent(page)).toEqual([true, true])
+    await expect.poll(() => rendered(page)).toEqual([true, true])
+    expect(page.debugFailures).toEqual([])
+  })
+}
+
+// A picture is moved by Trix itself, from where it noted the picture to be
+// when the drag began.
+for (const when of ['never', 'while the button is down', 'during the drag', 'just before the button comes up']) {
+  test(`trix: a picture dragged somewhere else, with changes from someone else ${when}`, async ({ page }) => {
+    await open(page)
+    await page.evaluate((FIG) => { const { editor, element } = window.ytDemo.peers[0]; element.focus(); editor.loadHTML('<div>Hello ' + FIG + ' world. Edit me.</div><div>Second paragraph.</div>') }, FIG)
+    await page.waitForTimeout(200)
+    const edits = when === 'never' ? [] : [['Hello', 'AAA'], ['Edit', 'BBB'], ['paragraph', 'CCC']]
+    const edit = async () => { for (const e of edits) await theirs(page, ...e); await page.waitForTimeout(80) }
+    const box = await page.locator('trix-editor').first().locator('figure img').boundingBox()
+    const pic = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.mouse.click(pic.x, pic.y)
+    await expect.poll(() => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())).toEqual([6, 7])
+    await page.waitForTimeout(350)
+    await page.mouse.move(pic.x, pic.y)
+    await page.mouse.down()
+    await page.waitForTimeout(500)
+    if (when === 'while the button is down') await edit()
+    const target = await at(page, 30)
+    for (let k = 1; k <= 6; k++) {
+      await page.mouse.move(pic.x + (target.x - pic.x) * k / 6, pic.y + (target.y - pic.y) * k / 6)
+      await page.waitForTimeout(30)
+      if (k === 3 && when === 'during the drag') await edit()
+    }
+    if (when === 'just before the button comes up') await edit()
+    const now = await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString().indexOf(' paragraph'))
+    const drop = await at(page, now)
+    await page.mouse.move(drop.x, drop.y)
+    await page.waitForTimeout(30)
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    const out = await converge(page)
+    for (const e of edits) expect(out.split(e[1]).length - 1, e[1]).toBe(1)
+    // (let go of on " paragraph" as it was drawn then: before or after what the other person wrote there)
+    expect(out.replace(/AAA|BBB|CCC/g, ''), out).toBe('Hello  world. Edit me.\nSecond\ufffc paragraph.\n')
     expect(await consistent(page)).toEqual([true, true])
     await expect.poll(() => rendered(page)).toEqual([true, true])
     expect(page.debugFailures).toEqual([])
