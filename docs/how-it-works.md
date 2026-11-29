@@ -87,6 +87,12 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   selected at its new place; so the changes that waited are shown only
   after that render (a selection put back from before it stayed, and the
   next key typed over the word that was dragged).
+- Carets while changes wait (a composition, the mouse button down): the
+  editor's places are then the shadow's. The user's own caret is sent from
+  there, so the others see it follow a word being composed; the caret
+  kept with an undo step is taken there too. The others' carets are placed
+  in the shadow, and one that is inside text still waiting is drawn where
+  it was last.
 - The reader's place: Trix makes all its nodes anew at every render, so
   the browser does not keep what is on screen where it is, and lines that
   someone adds above pushed what the user was reading or typing down the
