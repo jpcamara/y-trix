@@ -103,6 +103,15 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   alone, the key no longer joined the two blocks, and put back as a range
   Trix knew of, a paste replaced the break where Trix alone pastes beside
   it.
+- Trix hears that the selection moved a moment after the key or click
+  that moved it (the browser's `selectionchange`), and until then it
+  answers with the selection it knew. A remote change that arrived in
+  between was drawn with that one: words the user had just left with an
+  arrow key were selected again, and the next key typed replaced them. So
+  before a remote change is drawn Trix is told of the page's selection
+  the way its own listener would tell it (`hearSelection`), unless it is
+  in the middle of a key, a render it has put off, or an input method's
+  composition.
 - A selection made backwards (Shift and the left arrow) is put back
   backwards after a remote change, in this editor and when the selection
   is somewhere else on the page. A range alone runs forwards, and the next

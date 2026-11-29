@@ -74,6 +74,18 @@ them to the same document and selection after every step
 without meaning to shows up here: it made Firefox's Trix read the whole
 document back from the page after Shift+Enter.
 
+`tests/two.spec.js` gives each of two people a browser page of their own
+(their own keyboard, focus and selection, which editors in one page cannot
+have) with `y-websocket` between them. They type, press Enter, move,
+select and format at random, now and then both at once, and one goes
+offline for a while (`TWO_SEEDS=1,2,3 TWO_STEPS=100`; `TWO_TRACE=1` says
+at which step a character went missing). Every character typed has a code
+of its own: in one kind of run nothing deletes and every one has to be
+there exactly once at the end, in the other (Backspace, undo, typing over
+a selection) the two pages have to show the same document. It found a
+change from the network that arrived just after an arrow key putting back
+the selection the key had left.
+
 `tests/shown.spec.js` presses keys and toolbar buttons at random and holds
 the caret the others are shown to being where the user's own editor has
 it after each one (`SHOWN_SEEDS=1,2,3`).

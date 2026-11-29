@@ -513,6 +513,27 @@ export class TrixBinding {
     return this.element.ownerDocument.activeElement === this.element
   }
 
+  /**
+   * Trix hears that the selection moved a moment after the key or the
+   * click that moved it. A remote change that arrives in between was drawn
+   * with the selection Trix still knew of: the words the user had just left
+   * with an arrow key were selected again, and the next key typed replaced
+   * them. So Trix is told now, the way its own listener would tell it. Not
+   * while it is in the middle of something of its own (a key it is
+   * handling, a render it has put off, an input method at work): the page
+   * is not what its document says then.
+   */
+  hearSelection () {
+    try {
+      const manager = this.controller.selectionManager
+      const input = this.controller.inputController
+      if (!manager || manager.paused || manager.lockedLocationRange || this.controller.handlingInput) return
+      if (input && (input.scheduledRender || (typeof input.isComposing === 'function' && input.isComposing()))) return
+      if (this.composing || !this.isFocused()) return
+      if (typeof manager.selectionDidChange === 'function') manager.selectionDidChange()
+    } catch (e) {}
+  }
+
   safeSelectedRange () {
     try {
       // After a mouse press Trix stops following the selection until the
@@ -663,6 +684,7 @@ export class TrixBinding {
   /** Show what Y holds after a local change that it took differently. */
   showSplit () {
     this.splitPending = false
+    this.hearSelection()
     const range = this.isFocused() ? this.safeSelectedRange() : null
     this.setDocumentRemote(new this.T.Document(this.runsToBlocks(deltaRuns(this.ytext.toDelta()))), range)
   }
@@ -1146,6 +1168,7 @@ export class TrixBinding {
     // (Or where it was left: with the keyboard gone to a button of the
     // page, the page's selection is still in the editor, and coming back
     // with Tab finds the caret there.)
+    this.hearSelection()
     const range = this.isFocused() || this.selectionInside() ? this.safeSelectedRange() : null
     let selAfter = range ? range.map((i) => mapIndex(event.delta, i)) : null
     let doc

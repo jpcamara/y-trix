@@ -789,6 +789,28 @@ test('trix: a block break selected with Shift and the right arrow is still selec
   expect(await text(page, 1)).toBe('Hello world. Edit me in either editor.bSecond paragraph.\n')
 })
 
+test('trix: a selection the user has just left with an arrow key is not put back by someone else\'s change', async ({ page }) => {
+  // (Trix hears of the move a moment after the key. A change that arrived in
+  // between was drawn with the selection Trix still knew of, and the next key
+  // typed replaced the words: tests/two.spec.js, TWO_SEEDS=4.)
+  await open(page)
+  await caret(page, 0, 13)
+  for (let k = 0; k < 4; k++) await page.keyboard.press('Shift+ArrowRight')
+  await page.waitForTimeout(100)
+  // the caret moves as the right arrow moves it, and the change comes before the page has said so
+  await page.evaluate(() => {
+    window.getSelection().collapseToEnd()
+    const [mine, other] = window.ytDemo.peers
+    const Y = window.ytDemo.Y
+    other.doc.transact(() => other.doc.getText('trix').insert(3, 'Q', {}), 'elsewhere')
+    Y.applyUpdate(mine.doc, Y.encodeStateAsUpdate(other.doc), 'the network')
+  })
+  await page.waitForTimeout(100)
+  await page.keyboard.type('b')
+  await converge(page)
+  expect(await text(page, 1)).toBe('HelQlo world. Editb me in either editor.\nSecond paragraph.\n')
+})
+
 test('trix: a selection made up to an empty last block still takes its break away after someone else\'s change', async ({ page, context }) => {
   // (Trix's range stops at the end of the block before, though the page has the break selected and the next key takes it away)
   test.skip(!!test.info().project.metadata?.trix, 'Trix 2.1.15 keeps the break when a key is typed over a selection it knows of')
