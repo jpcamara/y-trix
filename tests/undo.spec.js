@@ -131,3 +131,16 @@ test('trix: a file undone while it uploads and brought back by redo afterwards h
   expect(await converge(page)).toContain('Hello world')
   expect(await pictures(page)).toEqual(['', ''])
 })
+
+test('trix: mending odd content that someone else wrote is not a step of the user\'s to undo', async ({ page }) => {
+  await open(page)
+  await caret(page, 0, 5)
+  await page.keyboard.type('ab')
+  await page.waitForTimeout(700)
+  // (a carriage return before a line break, which Trix cannot hold: every editor takes it out of the document)
+  await page.evaluate(() => { const p = window.ytDemo.peers[1]; p.doc.transact(() => p.doc.getText('trix').insert(0, 'x\r\ny'), 'a peer') })
+  expect(await converge(page)).toContain('x\nyHelloab world')
+  expect(await page.evaluate(() => window.ytDemo.peers.map((p) => p.binding.undoManager.undoStack.length))).toEqual([1, 0])
+  await page.evaluate(() => window.ytDemo.peers[0].editor.undo())
+  expect(await converge(page)).toContain('x\nyHello world')
+})

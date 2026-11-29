@@ -1116,12 +1116,14 @@ export class TrixBinding {
     })
     if (fixes.length === 0) return false
     fixes.sort((a, b) => b[0] - a[0])
+    // (not a step of the user's to undo: as one, their next undo took the
+    // mending back, it was mended again, and what they meant to undo stayed)
     this.doc.transact(() => {
       for (const [at, put, attrs] of fixes) {
         this.ytext.delete(at, 1)
         if (put !== null) this.ytext.insert(at, put, { ...attrs })
       }
-    }, this)
+    }, this.inPlace)
     return true
   }
 
