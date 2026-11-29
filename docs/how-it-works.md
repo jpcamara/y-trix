@@ -152,6 +152,15 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   has and gives it the new attributes: with a new object, a caption its
   user was typing on the attachment was lost, and Trix threw when they
   finished.
+  An upload finishing, and a picture getting the size Trix measured, are
+  not steps to undo in Trix, so the new embed is written outside the undo
+  history. (As a step, the first undo after an upload took the address off
+  the picture and left it broken in everyone's document.) Yjs is told that
+  the new embed is the old one come back, the way it notes what an undo
+  restores, so undoing the step that put the file in removes it. A file
+  undone while it uploads and redone afterwards comes back as the embed
+  without an address; the editor still has the attachment the app gave
+  the address to, keeps it, and writes the address then.
 - The focus in a text field (an attachment's caption, a field elsewhere
   on the page) stays there through a remote change, with its caret. The
   binding notes the caret when the user does something in the field,

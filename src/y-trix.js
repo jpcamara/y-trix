@@ -55,6 +55,9 @@ const sharedAttrs = (attachment) => {
   return rest
 }
 
+/** Whether an attachment that was a file on its way up (no address, no content of its own) has its address now. */
+const uploadDone = (had, now) => had.url === undefined && had.href === undefined && had.content === undefined && typeof now.url === 'string'
+
 // While a toolbar dialog is open (the link field) Trix holds the selection:
 // it marks the selected text `frozen`, which shows it highlighted, and keeps
 // the range as fixed positions. That is one editor's selection, not
@@ -275,6 +278,8 @@ export class TrixBinding {
     }
     /** Y embed object -> Trix Attachment, so rebuilt blocks keep their attachments. */
     this.attachments = new WeakMap()
+    /** The origin of what is written for an attachment that changed in place: this binding's, and not a step to undo (see syncAttachment). */
+    this.inPlace = { binding: this }
     /** Attachments that a remote change replaced in place: they are changed to what their new embed says (see adoptReplaced). */
     this.adopted = new WeakSet()
     this.applyingRemote = false
@@ -493,7 +498,7 @@ export class TrixBinding {
     this.onYChange = (event, tr) => {
       if (this.destroyed) return
       this.scheduleVerify()
-      if (tr.origin === this) return
+      if (tr.origin === this || tr.origin === this.inPlace) return
       if (this.held) return // shown when the composition ends
       const before = this.debug ? this.debugState() : ''
       try {
@@ -812,12 +817,30 @@ export class TrixBinding {
     const attrs = sharedAttrs(attachment)
     if (equal(op.embed.attachment, attrs)) return
     const piece = document.getAttachmentPieceForAttachment(attachment)
+    // An attachment changes in place, when its upload is done or Trix has
+    // measured its picture, and in Trix that is no step to undo. Written as
+    // one, the first undo after an upload took the address off the picture
+    // again and left it, broken, in everyone's document. So it is written
+    // outside the undo history, and Yjs is told that the new embed is the
+    // old one come back (as it notes for what an undo brings back), so that
+    // undoing the step that put the attachment in takes this one out.
+    // (What the user does to an attachment, a link put on it, is a step
+    // like any other.)
+    const quiet = uploadDone(had, attrs) || Object.keys({ ...had, ...attrs }).every((k) => k === 'width' || k === 'height' || equal(had[k], attrs[k]))
+    const idAt = () => { try { return Y.createRelativePositionFromTypeIndex(this.ytext, pos, 0).item } catch (e) { return null } }
+    const old = quiet ? idAt() : null
     this.doc.transact(() => {
       const embed = { attachment: { ...attrs } }
       this.attachments.set(embed, attachment)
       this.ytext.delete(pos, 1)
       this.ytext.insertEmbed(pos, embed, piece ? sharedPieceAttrs(piece) : op.attrs)
-    }, this)
+    }, quiet ? this.inPlace : this)
+    if (!quiet) return
+    try {
+      const now = idAt()
+      const item = old && now ? /** @type {any} */ (Y.getItem(/** @type {any} */ (this.doc).store, old)) : null
+      if (item && item.deleted && (now.client !== old.client || now.clock !== old.clock)) item.redone = now
+    } catch (e) {}
   }
 
   // ---- holding remote changes during a composition --------------------------
@@ -934,9 +957,16 @@ export class TrixBinding {
           if (!equal(sharedAttrs(att), attachment)) this.changeAttachment(att, attachment)
         }
         // Attachments change in place, so a remembered one can be newer than
-        // its embed (undo brings the old embed back). Then make one from the
-        // embed.
-        if (!att || !equal(sharedAttrs(att), attachment)) {
+        // its embed: a file put in and undone while it was uploading, and
+        // brought back by redo after the upload was done. The attachment is
+        // the one the app holds and has given its address to, so it stays,
+        // and the document is told what it is like now.
+        // (Any other difference is an undo bringing an older embed back:
+        // then one is made from the embed.)
+        if (att && uploadDone(attachment, sharedAttrs(att))) {
+          const newer = att
+          setTimeout(() => { if (!this.destroyed) this.syncAttachment(newer) }, 0)
+        } else if (!att || !equal(sharedAttrs(att), attachment)) {
           att = new Attachment(attachment)
           fromY.add(att)
           this.attachments.set(r.embed, att)
