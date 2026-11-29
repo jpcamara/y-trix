@@ -100,8 +100,10 @@ test('trix: a binding destroyed and made again takes up where Y is', async ({ pa
   await caret(page, 1, 0)
   await page.keyboard.type('B again. ')
   expect(await done(page)).toContain('B again. A while')
-  await page.evaluate(() => window.ytDemo.peers[1].editor.undo())
+  // (one undo on a fast machine; on a slow one the keys come far enough apart to be more than one step)
+  for (let k = 0; k < 4 && (await text(page, 1)).includes('B again'); k++) await page.evaluate(() => window.ytDemo.peers[1].editor.undo())
   expect(await done(page)).not.toContain('B again')
+  expect(await text(page, 1)).toContain('A while B is unbound. Hello')
   // and the editor works as it did before any binding once the binding is gone
   await page.evaluate(() => window.ytDemo.peers[1].binding.destroy())
   await caret(page, 1, 0)
