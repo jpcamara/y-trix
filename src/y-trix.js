@@ -1764,6 +1764,8 @@ export class TrixBinding {
       this.overlay = doc.createElement('div')
       this.overlay.className = 'y-trix-cursors'
       this.overlay.setAttribute('data-y-trix-overlay', '')
+      // (not for a screen reader to come upon at the end of the page: names with no text around them)
+      this.overlay.setAttribute('aria-hidden', 'true')
       this.overlay.style.cssText = 'position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:10'
       doc.body.appendChild(this.overlay)
     }

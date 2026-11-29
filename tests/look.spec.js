@@ -37,3 +37,8 @@ for (const [name, html] of Object.entries(docs)) {
     expect(page.debugFailures).toEqual([])
   })
 }
+
+test('trix: the others\' carets are kept from screen readers', async ({ page }) => {
+  await open(page)
+  expect(await page.evaluate(() => window.ytDemo.peers.map((p) => p.binding.overlay.getAttribute('aria-hidden')))).toEqual(['true', 'true'])
+})
