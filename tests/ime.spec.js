@@ -140,3 +140,43 @@ test('trix: undo after a slow composition takes out the whole word', async ({ pa
   expect(again).toContain('HelloX日本 world.')
   expect(again).not.toMatch(/に|ほ|ん/)
 })
+
+test('trix: while a word is being typed through an input method, the others see the caret follow it, and their carets keep their places in the editor', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the input method is driven through the DevTools protocol')
+  await open(page)
+  await caret(page, 0, 5)
+  const cdp = await page.context().newCDPSession(page)
+  // the other person's caret is after "Hello world. Edit me"
+  await page.evaluate(() => {
+    const b = window.ytDemo.peers[1]; const Y = window.ytDemo.Y
+    const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(b.doc.getText('trix'), 20, -1))
+    b.binding.awareness.setLocalStateField('cursor', { anchor: at, head: at })
+  })
+  const seen = () => page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+    const [a, b] = window.ytDemo.peers
+    const Y = window.ytDemo.Y
+    const state = b.binding.awareness.getStates().get(a.doc.clientID)
+    const abs = state && state.cursor && Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(state.cursor.head), b.doc)
+    // where the first editor draws the other's caret, and where the letter that caret is before is
+    const mark = [...a.binding.overlay.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).find((r) => r.height > 5)
+    const want = a.editor.getClientRectAtPosition(a.editor.getDocument().toString().indexOf(' in either'))
+    return { theirs: abs && abs.index, off: mark && want ? Math.abs(Math.round(mark.left - want.left)) : null }
+  })
+  await expect.poll(async () => (await seen()).off).toBeLessThan(3)
+  await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 })
+  await expect.poll(seen).toMatchObject({ theirs: 6 })
+  expect((await seen()).off).toBeLessThan(3)
+  await cdp.send('Input.imeSetComposition', { text: 'にほんご', selectionStart: 4, selectionEnd: 4 })
+  await expect.poll(seen).toMatchObject({ theirs: 9 })
+  expect((await seen()).off).toBeLessThan(3)
+  // the other person writes at the top, which waits in the first editor until the word is done
+  await page.evaluate(() => { const b = window.ytDemo.peers[1]; b.doc.transact(() => b.doc.getText('trix').insert(0, 'WWWWWWWW'), 'a peer') })
+  await expect.poll(seen).toMatchObject({ theirs: 17 })
+  expect((await seen()).off).toBeLessThan(3)
+  await cdp.send('Input.insertText', { text: '日本語' })
+  await expect.poll(seen).toMatchObject({ theirs: 16 })
+  await expect.poll(async () => (await seen()).off).toBeLessThan(3)
+  expect(await text(page, 1)).toBe(await text(page, 0))
+  expect(await text(page, 0)).toContain('WWWWWWWWHello日本語 world')
+})

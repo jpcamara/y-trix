@@ -1651,8 +1651,11 @@ export class TrixBinding {
   }
 
   relativeToIndex (rel) {
-    const abs = Y.createAbsolutePositionFromRelativePosition(rel, this.doc)
-    if (!abs || abs.type !== this.ytext) return null
+    // (in what the editor shows: while others' changes are held back, the
+    // shadow, where a place in text that is still waiting is no place yet)
+    let abs = null
+    try { abs = Y.createAbsolutePositionFromRelativePosition(rel, this.wdoc) } catch (e) {}
+    if (!abs || abs.type !== this.wtext) return null
     return Math.min(abs.index, Math.max(0, this.composition.document.getLength() - 1))
   }
 
@@ -1728,7 +1731,6 @@ export class TrixBinding {
 
     this.onSelectionChange = () => {
       if (this.applyingRemote) return
-      if (this.held) return // positions are the shadow's until the composition ends
       const cur = this.awareness.getLocalState()
       if (!cur) return
       const sel = this.isFocused() ? this.selectionToRelative() : null
@@ -1748,6 +1750,9 @@ export class TrixBinding {
     this.onRender = () => this.renderCursors()
     this.awareness.on('change', this.onRender)
     this.element.addEventListener('trix-render', this.onRender)
+    // (what is typed through an input method is not drawn by Trix: the
+    // browser writes it, and the others' carets after it have to move too)
+    this.element.addEventListener('trix-change', this.onRender)
     doc.defaultView.addEventListener('resize', this.onRender)
     doc.addEventListener('scroll', this.onRender, true)
   }
@@ -1880,6 +1885,7 @@ export class TrixBinding {
       for (const type of ['trix-selection-change', 'trix-change', 'trix-render', 'focus']) this.element.removeEventListener(type, this.onSelectionChange)
       this.element.ownerDocument.removeEventListener('selectionchange', this.onPageSelection)
       this.element.removeEventListener('trix-render', this.onRender)
+      this.element.removeEventListener('trix-change', this.onRender)
       this.awareness.off('change', this.onRender)
       doc.defaultView.removeEventListener('resize', this.onRender)
       doc.removeEventListener('scroll', this.onRender, true)
