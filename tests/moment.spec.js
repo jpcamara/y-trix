@@ -124,9 +124,12 @@ for (const wild of [false, true]) {
             // the cut or the paste it should come after, in Trix alone too)
             await page.keyboard.press(`${mod}+x`)
             await page.waitForTimeout(120)
-            for (let k = 0; k < m; k++) await page.keyboard.press(key)
-            await page.keyboard.press(`${mod}+v`)
-            await page.waitForTimeout(150)
+            // (a cut that took nothing, the selection having gone meanwhile, leaves the clipboard with what was cut before: not to be pasted again)
+            if (await page.evaluate(() => { const r = window.ytDemo.peers[0].editor.getSelectedRange(); return r[1] === r[0] })) {
+              for (let k = 0; k < m; k++) await page.keyboard.press(key)
+              await page.keyboard.press(`${mod}+v`)
+              await page.waitForTimeout(150)
+            } else await page.keyboard.press('ArrowLeft')
           }
         } else if (r < 85 && browserName !== 'firefox') {
           // a paste, plain or with formats and blocks (Firefox does not hand a paste event made by a script to Trix)
