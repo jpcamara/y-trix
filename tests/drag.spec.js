@@ -259,3 +259,42 @@ for (const when of ['never', 'while the button is down', 'during the drag', 'jus
     expect(page.debugFailures).toEqual([])
   })
 }
+
+test('trix: a drag is one step to undo, and undoing it leaves what someone else wrote meanwhile and the caret where the word was let go of', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'a drag by the test\'s mouse moves nothing in WebKit, in Trix alone either')
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await open(page)
+  await page.evaluate(() => window.ytDemo.peers[0].element.focus())
+  const word = await at(page, 8)
+  await page.mouse.dblclick(word.x + 2, word.y)
+  await expect.poll(() => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())).toEqual([6, 11])
+  await page.waitForTimeout(350)
+  await page.mouse.move(word.x + 4, word.y)
+  await page.mouse.down()
+  await page.waitForTimeout(500)
+  const target = await at(page, 45)
+  for (let k = 1; k <= 6; k++) {
+    await page.mouse.move(word.x + 4 + (target.x - word.x - 4) * k / 6, word.y + (target.y - word.y) * k / 6)
+    await page.waitForTimeout(30)
+    if (k === 3) { await theirs(page, 'Hello', 'AAA'); await theirs(page, 'Edit', 'BBB'); await theirs(page, 'paragraph', 'CCC') }
+  }
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  expect(await converge(page)).toBe('AAAHello . BBBEdit me in either editor.\nSecondworld CCCparagraph.\n')
+  await page.keyboard.press(`${mod}+z`)
+  await page.waitForTimeout(200)
+  expect(await converge(page)).toBe('AAAHello world. BBBEdit me in either editor.\nSecond CCCparagraph.\n')
+  // (The step was made while the others' changes waited, and its caret was
+  // counted in a document that had them already: it came back at the start
+  // of the line. "Second" and "world" end in the same letter, so the end
+  // of either is right.)
+  const caret = await page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())
+  expect([50, 51]).toContain(caret[0])
+  expect(caret[1]).toBe(caret[0])
+  await page.keyboard.press(`${mod}+Shift+z`)
+  await page.waitForTimeout(200)
+  expect(await converge(page)).toBe('AAAHello . BBBEdit me in either editor.\nSecondworld CCCparagraph.\n')
+  expect(await consistent(page)).toEqual([true, true])
+  await expect.poll(() => rendered(page)).toEqual([true, true])
+  expect(page.debugFailures).toEqual([])
+})

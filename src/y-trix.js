@@ -1631,7 +1631,13 @@ export class TrixBinding {
   selectionToRelative () {
     const range = this.safeSelectedRange()
     if (!range) return null
-    const clamp = (i) => Math.max(0, Math.min(i, this.ytext.length))
+    // (While others' changes are held back the editor's positions are the
+    // shadow's, whose items are the document's too. Counted in the document,
+    // which already had what the others wrote, the selection kept with an
+    // undo step was somewhere else: after a word was dragged, or typed
+    // through an input method, undo left the caret lines away.)
+    const text = this.wtext
+    const clamp = (i) => Math.max(0, Math.min(i, text.length))
     // A caret stays before what someone else types exactly there, which is
     // also where the editor keeps its own caret through a remote change
     // (see mapIndex): both of its ends, or the text typed there came out
@@ -1639,8 +1645,8 @@ export class TrixBinding {
     // new text. The start of a selection stays after it, as the editor
     // keeps its own: what is typed right before a selection is not in it.
     return {
-      anchor: Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[0]), range[0] === range[1] ? -1 : 0),
-      head: Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[1]), -1)
+      anchor: Y.createRelativePositionFromTypeIndex(text, clamp(range[0]), range[0] === range[1] ? -1 : 0),
+      head: Y.createRelativePositionFromTypeIndex(text, clamp(range[1]), -1)
     }
   }
 
