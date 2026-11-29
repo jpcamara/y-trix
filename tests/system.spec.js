@@ -1,0 +1,74 @@
+// What the system does to an editor without a key: a spelling correction
+// picked from the menu (the browser names the word to replace, Trix puts the
+// correction in), and a tab left in the background, where no frame is drawn
+// until the user comes back.
+import { test, expect } from '@playwright/test'
+import { open, docJSON, text, consistent, rendered, caret } from './helpers.js'
+
+const replace = (page, word, by) => page.evaluate(({ word, by }) => {
+  const { element } = window.ytDemo.peers[0]
+  const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) {
+    const at = walk.currentNode.data.indexOf(word)
+    if (at < 0) continue
+    const range = new StaticRange({ startContainer: walk.currentNode, startOffset: at, endContainer: walk.currentNode, endOffset: at + word.length })
+    const d = new DataTransfer(); d.setData('text/plain', by)
+    const ev = new InputEvent('beforeinput', { inputType: 'insertReplacementText', dataTransfer: d, bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'dataTransfer', { value: d })
+    Object.defineProperty(ev, 'getTargetRanges', { value: () => [range] })
+    element.dispatchEvent(ev)
+    return true
+  }
+  return false
+}, { word, by })
+
+for (const when of ['before the menu', 'while the menu is open', 'while the button is down']) {
+  test(`trix: a spelling correction picked from the menu, someone else typing ${when}`, async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.ytDemo.peers[0].editor.loadHTML('<div>The <strong>quick brwn fox</strong> jumps.</div><div>Second.</div>'))
+    await docJSON(page, 0)
+    await caret(page, 0, 2)
+    const other = () => page.evaluate(() => { const p = window.ytDemo.peers[1]; p.doc.transact(() => { p.doc.getText('trix').insert(4, 'XX', { bold: true }); p.doc.getText('trix').insert(0, 'Y') }, 'a peer') })
+    const box = await page.evaluate(() => { const r = window.ytDemo.peers[0].editor.getClientRectAtPosition(12); return { x: r.left + 2, y: r.top + r.height / 2 } })
+    if (when === 'before the menu') await other()
+    await page.mouse.move(box.x, box.y)
+    await page.mouse.down({ button: 'right' })
+    if (when === 'while the button is down') await other()
+    await page.mouse.up({ button: 'right' })
+    if (when === 'while the menu is open') await other()
+    await page.waitForTimeout(100)
+    expect(await replace(page, 'brwn', 'brown')).toBe(true)
+    await page.waitForTimeout(200)
+    expect(await text(page, 0)).toBe('YThe XXquick brown fox jumps.\nSecond.\n')
+    expect(await docJSON(page, 1)).toBe(await docJSON(page, 0))
+    expect(await consistent(page)).toEqual([true, true])
+    expect(await rendered(page)).toEqual([true, true])
+    await page.keyboard.press('Escape')
+  })
+}
+
+test('trix: changes that arrive in a tab in the background, where no frame is drawn', async ({ page }) => {
+  await open(page)
+  await caret(page, 0, 3)
+  await page.keyboard.type('ab')
+  await page.evaluate(() => {
+    window.heldFrames = []
+    window.realRAF = window.requestAnimationFrame
+    window.requestAnimationFrame = (fn) => { window.heldFrames.push(fn); return 100000 + window.heldFrames.length }
+  })
+  for (let k = 0; k < 6; k++) {
+    await page.evaluate((k) => { const p = window.ytDemo.peers[1]; const t = p.doc.getText('trix'); p.doc.transact(() => { t.insert(k * 2, 'Z' + k, k % 2 ? { bold: true } : {}); if (k === 3) t.insert(5, '\n', { blockBreak: true }); if (k === 4) t.delete(8, 2) }, 'a peer') }, k)
+    await page.waitForTimeout(50)
+  }
+  expect(await docJSON(page, 1)).toBe(await docJSON(page, 0))
+  expect(await consistent(page)).toEqual([true, true])
+  expect(await rendered(page)).toEqual([true, true])
+  await page.evaluate(() => { window.requestAnimationFrame = window.realRAF; for (const fn of window.heldFrames.splice(0)) window.realRAF.call(window, fn) })
+  await page.waitForTimeout(100)
+  await page.keyboard.type('cd')
+  await page.waitForTimeout(100)
+  expect(await text(page, 0)).toContain('abcd')
+  expect(await docJSON(page, 1)).toBe(await docJSON(page, 0))
+  expect(await consistent(page)).toEqual([true, true])
+  expect(await rendered(page)).toEqual([true, true])
+})
