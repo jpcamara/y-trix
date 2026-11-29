@@ -127,7 +127,15 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
         // and a key lands there
         const ch = String.fromCharCode(0x4e00 + round)
         await page.keyboard.type(ch)
-        if (now.alive) judge('key after click', (await shown()).indexOf(ch) === now.want[0], { round, did, want: now.want[0], got: (await shown()).indexOf(ch) })
+        // (At the start of a quote that follows a quote, Chromium and WebKit put the key at the end of the first one, in Trix alone too.)
+        const got = (await shown()).indexOf(ch)
+        const betweenQuotes = await page.evaluate((got) => {
+          const document = window.ytDemo.peers[0].editor.getDocument()
+          const { index, offset } = document.locationFromPosition(got)
+          const quote = (k) => { const b = document.getBlockAtIndex(k); return !!b && b.getAttributes().includes('quote') }
+          return offset === document.getBlockAtIndex(index).getLength() - 2 && quote(index) && quote(index + 1)
+        }, got)
+        if (now.alive) judge('key after click', got === now.want[0] || (got === now.want[0] - 1 && betweenQuotes), { round, did, want: now.want[0], got })
       } else if (kind === 'drag') {
         const span = 2 + rand(8)
         const from = await point(at)

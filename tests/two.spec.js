@@ -87,6 +87,11 @@ for (const wild of [false, true]) {
           typed[who].push(a, b)
           const kind = rand(3)
           log.push(`${who} paste ${a}${b} (${kind})`)
+          // (The key of a paste by hand is held: after a click Trix looks
+          // at where the selection is again only at the next key or move of
+          // the mouse, and what is pasted without one goes over what was
+          // selected before the click.)
+          await page.keyboard.down(mod)
           await page.evaluate(async ({ a, b, kind }) => {
             // (not before the browser has told Trix where the key before it left the selection)
             await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
@@ -101,6 +106,7 @@ for (const wild of [false, true]) {
               el.dispatchEvent(input)
             }
           }, { a, b, kind })
+          await page.keyboard.up(mod)
           await page.waitForTimeout(60)
         } else if (r < 88) {
           if (offline[who] === 0) {

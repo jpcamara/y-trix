@@ -145,6 +145,11 @@ for (const wild of [false, true]) {
           typed.push(a, b)
           const kind = rand(3)
           log.push(`paste ${a}${b} (${kind})`)
+          // (The key of a paste by hand is held: after a click Trix looks
+          // at where the selection is again only at the next key or move of
+          // the mouse, and what is pasted without one goes over what was
+          // selected before the click.)
+          await page.keyboard.down(mod)
           await page.evaluate(async ({ a, b, kind }) => {
             // (a paste made by a script can come before the browser has told anyone that the key before it moved the selection, which a
             // paste by hand does not: Trix by itself then pastes over what was selected before that key)
@@ -162,6 +167,7 @@ for (const wild of [false, true]) {
               el.dispatchEvent(input)
             }
           }, { a, b, kind })
+          await page.keyboard.up(mod)
         } else if (r < 88 && cdp) {
           // a word through an input method, with a pause between its steps for others' changes to land in
           const a = String.fromCharCode(next++); const b = String.fromCharCode(next++)
