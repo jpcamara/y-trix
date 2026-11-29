@@ -1,0 +1,158 @@
+// Someone else's change at the worst moment. The user types, moves, clicks,
+// selects and formats with the real keyboard and mouse, and somebody else's
+// edits are handed to the user's document at chosen instants and not when
+// a network would happen to bring them: just before a key, a mouse button
+// or a move of the selection is heard of, in the very next task after it,
+// and before the next frame is drawn. That is where an editor still holds
+// something it has not been told is out of date (Trix hears that the
+// selection moved a moment after the key that moved it, and draws what a
+// key did a frame later). MOMENT_SEEDS=1,2,3 MOMENT_STEPS=120 pick the
+// runs. Every character has a code of its own: in the first kind of run
+// nothing deletes and every character typed, by either, has to be there
+// exactly once; in the second (Backspace, undo, typing over a selection)
+// the editors have to show the same document with no character twice.
+import { test, expect } from '@playwright/test'
+import { open, text, converge } from './helpers.js'
+
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+
+for (const wild of [false, true]) {
+  for (const seed0 of (process.env.MOMENT_SEEDS || '1,2').split(',').map(Number)) {
+    test(`trix: someone else's change at the worst moment, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ page }) => {
+      test.setTimeout(180000)
+      let seed = seed0 * 6007 + (wild ? 17 : 0) + 1
+      const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
+      const pick = (list) => list[rand(list.length)]
+      await open(page)
+      // (nothing travels by itself: the test hands the changes over)
+      await page.uncheck('#online')
+      await page.evaluate(({ s, wild }) => {
+        const [mine, other] = window.ytDemo.peers
+        const Y = window.ytDemo.Y
+        let seed = s
+        const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
+        let next = 0x6e00
+        window.theirs = []
+        window.moments = {}
+        // the other person does something, in their own document
+        const edit = () => {
+          const t = other.doc.getText('trix')
+          const units = t.toDelta().map((op) => (typeof op.insert === 'string' ? op.insert : '￼')).join('')
+          const pos = rand(Math.max(1, units.length))
+          const r = rand(10)
+          other.doc.transact(() => {
+            if (r < 6) { const ch = String.fromCharCode(next++); window.theirs.push(ch); t.insert(pos, ch, {}) } else if (r < 7) t.insert(pos, '\n', { blockBreak: true })
+            else if (r < 9) { const n = Math.min(1 + rand(6), units.length - pos); if (n > 0) t.format(pos, n, { bold: rand(2) === 0 ? true : null }) } else if (wild) { if (units[pos] !== undefined && units[pos] !== '\n' && units[pos] !== '￼') t.delete(pos, 1) }
+          }, 'a peer')
+        }
+        const hand = (name) => {
+          edit()
+          window.moments[name] = (window.moments[name] || 0) + 1
+          Y.applyUpdate(mine.doc, Y.encodeStateAsUpdate(other.doc, Y.encodeStateVector(mine.doc)), 'remote')
+        }
+        const later = (fn) => { const c = new MessageChannel(); c.port1.onmessage = fn; c.port2.postMessage(0) }
+        for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'selectionchange', 'input']) {
+          document.addEventListener(type, (event) => {
+            if (type !== 'selectionchange' && !mine.element.contains(event.target)) return
+            if (window.momentsOff) return
+            const r = rand(12)
+            // (not inside an input event itself: no network brings a change in the middle of the browser's own handling of a key)
+            if (r === 0 && type !== 'input') hand('before ' + type)
+            else if (r === 1) later(() => hand('task after ' + type))
+            else if (r === 2) window.requestAnimationFrame(() => hand('frame after ' + type))
+            else if (r === 3) setTimeout(() => hand('soon after ' + type), rand(30))
+          }, true)
+        }
+      }, { s: 1 + rand(2147483000), wild })
+      const typed = []
+      let next = 0x4e00
+      const log = []
+      const focus = () => page.evaluate(() => { const el = window.ytDemo.peers[0].element; if (document.activeElement !== el) el.focus() })
+      await focus()
+      for (let step = 0; step < Number(process.env.MOMENT_STEPS || 120); step++) {
+        await focus()
+        const r = rand(100)
+        if (r < 44) {
+          const n = 1 + rand(4)
+          let str = ''
+          for (let k = 0; k < n; k++) { const ch = String.fromCharCode(next++); typed.push(ch); str += ch }
+          if (rand(4) === 0) str += ' '
+          log.push(`type ${str}`)
+          await page.keyboard.type(str, { delay: 15 + rand(40) })
+        } else if (r < 52) {
+          log.push('Enter')
+          await page.keyboard.press(rand(4) === 0 ? 'Shift+Enter' : 'Enter')
+        } else if (r < 66) {
+          const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
+          const n = key.startsWith('Arrow') ? 1 + rand(6) : 1
+          log.push(`${key} x${n}`)
+          for (let k = 0; k < n; k++) await page.keyboard.press(key)
+        } else if (r < 76) {
+          const dir = pick(['Shift+ArrowLeft', 'Shift+ArrowRight'])
+          const n = 1 + rand(8)
+          const then = pick([`${mod}+b`, `${mod}+i`])
+          log.push(`${dir} x${n} then ${then}`)
+          for (let k = 0; k < n; k++) await page.keyboard.press(dir)
+          await page.keyboard.press(then)
+          await page.keyboard.press(dir.includes('Left') ? 'ArrowLeft' : 'ArrowRight')
+        } else if (r < 82) {
+          const name = pick(['bullet', 'number', 'quote', 'heading1', 'code', 'increaseNestingLevel', 'decreaseNestingLevel', 'bold', 'italic', 'strike'])
+          log.push(name)
+          await page.locator(`trix-toolbar [data-trix-attribute=${name}], trix-toolbar [data-trix-action=${name}]`).first().click({ timeout: 600 }).catch(() => {})
+        } else if (r < 90) {
+          const at = rand(1000)
+          const p = await page.evaluate((at) => {
+            const { editor } = window.ytDemo.peers[0]
+            const rect = editor.getClientRectAtPosition(at % Math.max(1, editor.getDocument().getLength()))
+            return rect ? { x: rect.left + 1, y: rect.top + rect.height / 2 } : null
+          }, at)
+          log.push('click')
+          if (p && p.y > 0 && p.y < 700) await page.mouse.click(p.x, p.y)
+        } else if (wild) {
+          if (r < 95) {
+            const n = 1 + rand(3)
+            const key = pick(['Backspace', 'Backspace', 'Delete'])
+            log.push(`${key} x${n}`)
+            for (let k = 0; k < n; k++) await page.keyboard.press(key)
+          } else if (r < 98) {
+            const key = pick([`${mod}+z`, `${mod}+z`, `${mod}+Shift+z`])
+            log.push(key)
+            await page.keyboard.press(key)
+          } else {
+            const n = 1 + rand(5)
+            const ch = String.fromCharCode(next++)
+            typed.push(ch)
+            log.push(`select x${n} and type ${ch}`)
+            for (let k = 0; k < n; k++) await page.keyboard.press('Shift+ArrowRight')
+            await page.keyboard.type(ch)
+          }
+        } else {
+          await page.waitForTimeout(rand(80))
+        }
+        // MOMENT_TRACE=1: the first step after which a character the user's editor held is gone from it
+        if (process.env.MOMENT_TRACE && !wild) {
+          const now = await text(page, 0)
+          const gone = typed.filter((ch) => !now.includes(ch))
+          if (gone.length > 0) { console.log('GONE', seed0, 'after step', step, JSON.stringify(log.slice(-4)), gone.join(''), JSON.stringify(await page.evaluate(() => window.moments)), '| now', JSON.stringify(now.slice(0, 300))); break }
+        }
+      }
+      await page.waitForTimeout(150)
+      await page.evaluate(() => { window.momentsOff = true })
+      await page.check('#online')
+      await converge(page)
+      const shown = await text(page, 0)
+      const theirs = await page.evaluate(() => window.theirs)
+      const count = (ch) => shown.split(ch).length - 1
+      expect(typed.concat(theirs).filter((ch) => count(ch) > 1), 'characters there more than once').toEqual([])
+      if (!wild) {
+        const lost = typed.concat(theirs).filter((ch) => count(ch) === 0)
+        if (lost.length > 0) console.log('MOMENT', seed0, 'lost', lost.join(''), JSON.stringify(await page.evaluate(() => window.moments)), JSON.stringify(log))
+        expect(lost, 'characters typed that are gone').toEqual([])
+      }
+      // (the test is only worth something if changes did come at those moments)
+      const moments = await page.evaluate(() => window.moments)
+      expect(Object.values(moments).reduce((a, b) => a + b, 0)).toBeGreaterThan(10)
+      expect(page.debugFailures).toEqual([])
+    })
+  }
+}

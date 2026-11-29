@@ -86,6 +86,15 @@ a selection) the two pages have to show the same document. It found a
 change from the network that arrived just after an arrow key putting back
 the selection the key had left.
 
+`tests/moment.spec.js` hands somebody else's edits to the user's document
+at chosen instants and not when a network would happen to bring them:
+just before a key, a mouse button or a move of the selection is heard of,
+in the very next task after it, and before the next frame is drawn, while
+the user types, moves, clicks, selects and formats with the real keyboard
+and mouse (`MOMENT_SEEDS=1,2,3 MOMENT_STEPS=120`, `MOMENT_TRACE=1`). The
+same counting of characters as in `tests/two.spec.js` says whether one was
+lost. Without `hearSelection` every run of it loses some.
+
 `tests/shown.spec.js` presses keys and toolbar buttons at random and holds
 the caret the others are shown to being where the user's own editor has
 it after each one (`SHOWN_SEEDS=1,2,3`).
