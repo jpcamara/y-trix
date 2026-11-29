@@ -31,7 +31,8 @@ for (const seed0 of (process.env.CARET_SEEDS || '1,2,3,4').split(',').map(Number
         const sel = editor.getSelectedRange()
         const type = doc.getText('trix')
         // (text someone else types exactly at the caret, or at either end of a selection, goes after that point)
-        window.caretWas = sel.map((index) => Y.createRelativePositionFromTypeIndex(type, Math.min(index, type.length), -1))
+        // (a caret stays before what someone types right at it; the start of a selection stays after it, so that their text is not selected)
+        window.caretWas = sel.map((index, k) => Y.createRelativePositionFromTypeIndex(type, Math.min(index, type.length), k === 0 && sel[0] !== sel[1] ? 0 : -1))
         return sel
       }, { at, span })
       // the others edit, in Y

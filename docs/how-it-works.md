@@ -108,6 +108,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   alone, the key no longer joined the two blocks, and put back as a range
   Trix knew of, a paste replaced the break where Trix alone pastes beside
   it.
+- Text that someone else types exactly at the user's caret goes after the
+  caret. At the edges of a selection it stays outside: after the end, and
+  before the start. (Taken in at the start, it went with the user's next
+  Backspace or with what they typed over the selection.) The selection
+  shown to the others follows the same rule.
 - Trix hears that the selection moved a moment after the key or click
   that moved it (the browser's `selectionchange`), and until then it
   answers with the selection it knew. A remote change that arrived in

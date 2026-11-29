@@ -1182,7 +1182,11 @@ export class TrixBinding {
     // with Tab finds the caret there.)
     this.hearSelection()
     const range = this.isFocused() || this.selectionInside() ? this.safeSelectedRange() : null
-    let selAfter = range ? range.map((i) => mapIndex(event.delta, i)) : null
+    // (what someone else writes right at the start of a selection is not
+    // part of it: taken in, it went with the user's next Backspace or with
+    // what they typed over the selection)
+    let selAfter = range ? (range[0] === range[1] ? range.map((i) => mapIndex(event.delta, i)) : [mapIndexAfter(event.delta, range[0]), mapIndex(event.delta, range[1])]) : null
+    if (selAfter && selAfter[0] > selAfter[1]) selAfter = [selAfter[1], selAfter[1]]
     let doc
     if (oldLen + (this.missingBreak ? 1 : 0) !== old.getLength() || blocks.length === 0) {
       // Y and the editor were not aligned (the first sync into an empty
@@ -1236,7 +1240,7 @@ export class TrixBinding {
       let range
       try { range = this.lastDoc.rangeFromLocationRange(locked) } catch (e) { return null }
       if (!range) return null
-      if (delta) range = range.map((i) => mapIndex(delta, i))
+      if (delta) range = range[0] === range[1] ? range.map((i) => mapIndex(delta, i)) : [mapIndexAfter(delta, range[0]), mapIndex(delta, range[1])]
       // (the start stays after what is typed just before it, the end before what is typed just after)
       this.frozen = { locked, rel: [Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[0]), 0), Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[1]), -1)] }
     }
@@ -1628,13 +1632,14 @@ export class TrixBinding {
     const range = this.safeSelectedRange()
     if (!range) return null
     const clamp = (i) => Math.max(0, Math.min(i, this.ytext.length))
-    // Both ends stay before what someone else types exactly there, which is
+    // A caret stays before what someone else types exactly there, which is
     // also where the editor keeps its own caret through a remote change
-    // (see mapIndex). With one end of each kind, text typed at somebody's
-    // caret came out between the two, and was drawn as that person's
-    // selection over the new text.
+    // (see mapIndex): both of its ends, or the text typed there came out
+    // between the two and was drawn as that person's selection over the
+    // new text. The start of a selection stays after it, as the editor
+    // keeps its own: what is typed right before a selection is not in it.
     return {
-      anchor: Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[0]), -1),
+      anchor: Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[0]), range[0] === range[1] ? -1 : 0),
       head: Y.createRelativePositionFromTypeIndex(this.ytext, clamp(range[1]), -1)
     }
   }
@@ -1879,6 +1884,25 @@ export class TrixBinding {
 }
 
 /** Carry an index through a Y.Text delta. Inserts at the index go after it. */
+/** The same, with inserts at the index going before it: for the start of a selection. */
+const mapIndexAfter = (delta, index) => {
+  let pos = 0
+  let rest = index
+  for (const op of delta) {
+    if (op.insert !== undefined) {
+      pos += typeof op.insert === 'string' ? op.insert.length : 1
+    } else if (op.delete !== undefined) {
+      if (rest < op.delete) return pos
+      rest -= op.delete
+    } else {
+      if (rest < op.retain) return pos + rest
+      pos += op.retain
+      rest -= op.retain
+    }
+  }
+  return pos + rest
+}
+
 const mapIndex = (delta, index) => {
   let pos = 0 // position in the new text
   let rest = index // characters of the old text before index not yet passed

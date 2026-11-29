@@ -906,3 +906,23 @@ test('trix: undo still works after something threw while Yjs was finishing a ste
   await page.evaluate(() => window.ytDemo.peers[0].editor.undo())
   expect(await converge(page)).not.toContain(' one')
 })
+
+// What someone else types right at the edges of a selection is theirs, not
+// part of what the user selected: taken in at the start, it went with the
+// user's next Backspace and with what they typed over the selection.
+for (const how of ['forwards', 'backwards']) {
+  test(`trix: text someone else types right before and right after a selection made ${how} stays out of it`, async ({ page }) => {
+    await open(page)
+    await caret(page, 0, how === 'forwards' ? 6 : 11)
+    for (let k = 0; k < 5; k++) await page.keyboard.press(how === 'forwards' ? 'Shift+ArrowRight' : 'Shift+ArrowLeft')
+    await expect.poll(() => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())).toEqual([6, 11])
+    await page.evaluate(() => { const p = window.ytDemo.peers[1]; const t = p.doc.getText('trix'); p.doc.transact(() => { t.insert(6, 'X'); t.insert(12, 'Y') }, 'a peer') })
+    await expect.poll(() => text(page, 0)).toContain('Hello XworldY.')
+    expect(await page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())).toEqual([7, 12])
+    // (and the others are shown the same selection)
+    await expect.poll(() => page.evaluate(() => { const p = window.ytDemo.peers[0]; const c = p.binding.awareness.getLocalState().cursor; const Y = window.ytDemo.Y; return c ? [c.anchor, c.head].map((rel) => Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(rel), p.doc).index).sort((a, b) => a - b) : null })).toEqual([7, 12])
+    await page.keyboard.type('Z')
+    expect(await converge(page)).toContain('Hello XZY. Edit')
+    expect(page.debugFailures).toEqual([])
+  })
+}
