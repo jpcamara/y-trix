@@ -42,7 +42,11 @@ for (const wild of [false, true]) {
           const r = rand(10)
           other.doc.transact(() => {
             if (r < 6) { const ch = String.fromCharCode(next++); window.theirs.push(ch); t.insert(pos, ch, {}) } else if (r < 7) t.insert(pos, '\n', { blockBreak: true })
-            else if (r < 9) { const n = Math.min(1 + rand(6), units.length - pos); if (n > 0) t.format(pos, n, { bold: rand(2) === 0 ? true : null }) } else if (wild) { if (units[pos] !== undefined && units[pos] !== '\n' && units[pos] !== '￼') t.delete(pos, 1) }
+            else if (r < 8) { const n = Math.min(1 + rand(6), units.length - pos); if (n > 0) t.format(pos, n, { bold: rand(2) === 0 ? true : null }) } else if (r < 9) {
+              // (the block the place is in becomes a heading, a quote or plain)
+              const end = units.indexOf('\n', pos)
+              if (end >= 0) t.format(end, 1, { block: [['heading1'], ['quote'], null][rand(3)] })
+            } else if (wild) { if (units[pos] !== undefined && units[pos] !== '\n' && units[pos] !== '￼') t.delete(pos, 1) }
           }, 'a peer')
         }
         const hand = (name) => {
