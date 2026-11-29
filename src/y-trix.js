@@ -413,8 +413,20 @@ export class TrixBinding {
     this.onMouseUp = () => {
       if (!this.pressed) return
       this.pressed = false
-      // (after Trix has seen the event too)
-      setTimeout(() => { if (!this.pressed && !this.composing) this.release() }, 0)
+      // (After Trix has seen the event too, and has drawn what it made of
+      // it. A word dragged somewhere is moved by Trix when it is dropped,
+      // and until Trix has drawn that, it says the word is selected at its
+      // new place. Put back after the others' changes, that selection
+      // stayed, and the next key typed over the word. A page that is not
+      // being shown draws nothing, so the wait has an end.)
+      let waited = 0
+      const show = () => {
+        if (this.pressed || this.composing || this.destroyed) return
+        const input = this.controller.inputController
+        if (input && input.scheduledRender && waited++ < 10) { setTimeout(show, 20); return }
+        this.release()
+      }
+      setTimeout(show, 0)
     }
     this.onMouseMove = (event) => { if (this.pressed && event.buttons === 0) this.onMouseUp() }
     // Where the caret is in a text field that has the focus (see
