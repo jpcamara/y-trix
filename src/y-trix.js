@@ -1251,6 +1251,16 @@ export class TrixBinding {
         if (!overBreak[0] && !overBreak[1]) overBreak = null
       }
     } catch (e) {}
+    // (With nothing but the break selected Trix calls the selection a
+    // caret. safeSelectedRange says the break is selected, which is what
+    // the others are shown, but put back as a range Trix would know of it,
+    // and a paste then replaces the break where Trix alone pastes beside
+    // it. So Trix gets its caret back, and the page its selection.)
+    let caretWas = false
+    try {
+      const own = overBreak ? this.composition.getSelectedRange() : null
+      caretWas = !!own && own[0] === own[1]
+    } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
     // elsewhere on the page): its selection is the field's own, not a range
@@ -1307,7 +1317,7 @@ export class TrixBinding {
     if (this.controller.handlingInput) this.controller.render()
     if (focused) this.keepSpacesBeforeBreaks()
     if (focused && sel) {
-      try { this.editor.setSelectedRange(sel) } catch (e) {}
+      try { this.editor.setSelectedRange(overBreak && caretWas && sel[1] === sel[0] + 1 ? [sel[0], sel[0]] : sel) } catch (e) {}
       try {
         if (backwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
           const range = domSel.getRangeAt(0)
@@ -1481,7 +1491,9 @@ export class TrixBinding {
    */
   placeOverBreak (domSel, which) {
     try {
-      if (domSel.rangeCount === 0 || domSel.isCollapsed) return
+      if (domSel.rangeCount === 0) return
+      // (a caret, where only the break was selected: the end that was over the break is the later one)
+      if (domSel.isCollapsed && which[0] === which[1]) return
       const mapper = this.controller.selectionManager.locationMapper
       const doc = this.composition.document
       const ends = [[domSel.anchorNode, domSel.anchorOffset], [domSel.focusNode, domSel.focusOffset]]

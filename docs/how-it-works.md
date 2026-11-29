@@ -97,8 +97,12 @@ This format is what other programs see when they read the `Y.Text`: a server tha
 - With the end of a block and the start of the next selected (Shift and
   the right arrow at the end of a line), Chromium's Trix says the
   selection is a caret, though the page has the block break selected and
-  the next key replaces it. The binding reads the page then: put back as
-  a caret after a remote change, the key no longer joined the two blocks.
+  the next key replaces it. The binding reads the page then, so the others
+  are shown the break selected. After a remote change Trix gets its caret
+  back and the page its selection (`placeOverBreak`): put back as a caret
+  alone, the key no longer joined the two blocks, and put back as a range
+  Trix knew of, a paste replaced the break where Trix alone pastes beside
+  it.
 - A selection made backwards (Shift and the left arrow) is put back
   backwards after a remote change, in this editor and when the selection
   is somewhere else on the page. A range alone runs forwards, and the next
@@ -230,11 +234,11 @@ dependency is Trix 2.1.15 or later, and the binding warns on anything older.
   caret is at the start after coming back with or without the binding.
 - With `ALONE_MORE=1` the comparison in `tests/alone.spec.js` also deletes
   and moves by word and selects lines. 120 runs agree with Trix alone; with
-  `ALONE_NOISE=1` as well, about one Chromium run in seven differs
-  (`ALONE_SEEDS=41` to `80`), in a space next to a key as above, or where
-  a block break was selected with Shift and the arrow: Trix alone pastes
-  beside the break it takes for a caret, and with the binding the paste
-  replaces it.
+  `ALONE_NOISE=1` as well, 3 Chromium runs in 80 and 5 WebKit runs in 80
+  differ (`ALONE_SEEDS=41` to `80` and `5000` to `5039`), each in a space
+  next to a key as above: the same text, with a space at the end of a line
+  or beside a line break on the other side of what was typed, or left
+  outside a selection made to the end of the line.
 - A selection of more than the break can end at the very start of the next
   block's element (Shift and End on a Mac, up to an empty last block). The
   page has the break selected and the next key takes it away, but Trix's

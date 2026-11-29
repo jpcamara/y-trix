@@ -95,6 +95,8 @@ for (const seed0 of (process.env.ALONE_SEEDS || '1,2,3').split(',').map(Number))
       log.push(did)
       await page.waitForTimeout(30)
       let [a, b] = [await state(page), await state(plain)]
+      // (ALONE_DOMSEL=40 prints the page's selection in both from step 40 on)
+      if (process.env.ALONE_DOMSEL && k >= Number(process.env.ALONE_DOMSEL)) for (const p of [page, plain]) console.log(k, did, p === page ? 'bound' : 'alone', await p.evaluate(() => { const s = getSelection(); const d = (n, o) => (n.nodeType === 3 ? JSON.stringify(n.data) + ' in ' + n.parentNode.nodeName : n.nodeName + '[' + [...n.childNodes].map((c) => c.nodeName).join(',') + ']') + '@' + o; return d(s.anchorNode, s.anchorOffset) + ' -> ' + d(s.focusNode, s.focusOffset) + ' trix ' + JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) }))
       if (a !== b && JSON.parse(a)[0] === JSON.parse(b)[0]) {
         // The same document with the caret somewhere else: a key (End, an
         // arrow) now and then does nothing in one of the two pages, with the
