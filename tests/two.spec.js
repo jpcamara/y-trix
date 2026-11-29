@@ -1,8 +1,9 @@
 // Two people, each in a browser page of their own (their own keyboard,
 // focus and selection, which two editors in one page cannot have), joined
-// through y-websocket. They type, press Enter, move, select and format at
-// random, now and then both at once, and one of them goes offline for a
-// while (TWO_SEEDS=1,2,3 TWO_STEPS=100). Every character has its own code,
+// through y-websocket. They type, press Enter, move, click, select and
+// format at random, now and then both at once, and one of them goes
+// offline for a while (TWO_SEEDS=1,2,3 TWO_STEPS=100; TWO_TRACE=1 says at
+// which step a character went missing). Every character has its own code,
 // so at the end each one typed is looked for by name: in the first kind of
 // run nothing deletes and every character must be there exactly once, in
 // both pages; in the second (Backspace, undo, typing over a selection) the
@@ -99,6 +100,16 @@ for (const wild of [false, true]) {
             for (let k = 0; k < n; k++) await page.keyboard.press('Shift+ArrowRight')
             await page.keyboard.type(ch)
           }
+        } else if (r < 95) {
+          // a click somewhere in the text, and often a key straight after it
+          const at = rand(1000)
+          const p = await page.evaluate((at) => {
+            const { editor } = window.ytDemo.peers[0]
+            const rect = editor.getClientRectAtPosition(at % Math.max(1, editor.getDocument().getLength()))
+            return rect ? { x: rect.left + 1, y: rect.top + rect.height / 2 } : null
+          }, at)
+          log.push(`${who} click`)
+          if (p && p.y > 0 && p.y < 700) await page.mouse.click(p.x, p.y)
         } else {
           log.push(`${who} wait`)
           await page.waitForTimeout(rand(120))
