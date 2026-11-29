@@ -86,7 +86,8 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
       const { doc } = window.ytDemo.peers[0]
       const Y = window.ytDemo.Y
       const type = doc.getText('trix')
-      window.noted = range.map((index) => Y.createRelativePositionFromTypeIndex(type, Math.min(index, type.length), -1))
+      // (a caret stays before what someone types right at it; the start of a selection stays after it, so that their text is not selected)
+      window.noted = range.map((index, k) => Y.createRelativePositionFromTypeIndex(type, Math.min(index, type.length), k === 0 && range[0] !== range[1] ? 0 : -1))
     }, range)
     const noted = () => page.evaluate(() => {
       const { doc, editor } = window.ytDemo.peers[0]
