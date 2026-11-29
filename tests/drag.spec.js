@@ -7,7 +7,7 @@ import { open, text, converge, consistent, rendered } from './helpers.js'
 
 const at = (page, pos) => page.evaluate((pos) => {
   const rect = window.ytDemo.peers[0].editor.getClientRectAtPosition(pos)
-  return { x: rect.left, y: rect.top + rect.height / 2 }
+  return rect ? { x: rect.left, y: rect.top + rect.height / 2 } : { x: 0, y: -1 }
 }, pos)
 const theirs = (page, find, str, after = false) => page.evaluate(({ find, str, after }) => {
   const p = window.ytDemo.peers[1]
@@ -129,4 +129,91 @@ for (const [what, change] of Object.entries(harder)) {
       expect(page.debugFailures).toEqual([])
     })
   }
+}
+
+// The same at random (DRAG_SEEDS=1,2,3): a run of text somewhere is selected
+// and dragged somewhere else, and at random moments of the drag the other
+// person types, deletes, formats and breaks blocks. Every character of the
+// document has a code of its own: what nobody deleted is there once, what
+// the other person deleted is there once (it was in what was dragged) or
+// not at all, and nothing is there twice.
+for (const seed0 of (process.env.DRAG_SEEDS || '1,2,3').split(',').filter(Boolean).map(Number)) {
+  test(`trix: text dragged at random while someone else edits at random (seed ${seed0})`, async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', 'a drag by the test\'s mouse moves nothing in WebKit, in Trix alone either')
+    test.setTimeout(120000)
+    let seed = seed0 * 7919 + 1
+    const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
+    await open(page)
+    // four blocks of characters that are each there once
+    let code = 0x4e00
+    const blocks = [0, 1, 2, 3].map(() => { let str = ''; for (let k = 0; k < 24; k++) str += String.fromCharCode(code++) + (k % 6 === 5 ? ' ' : ''); return str.trim() })
+    await page.evaluate((blocks) => window.ytDemo.peers[0].editor.loadHTML(blocks.map((b, i) => i === 1 ? `<h1>${b}</h1>` : i === 2 ? `<ul><li>${b}</li></ul>` : `<div>${b}</div>`).join('')), blocks)
+    await converge(page)
+    await page.evaluate((s) => {
+      const p = window.ytDemo.peers[1]
+      let seed = s
+      const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
+      let next = 0x6e00
+      window.theirs = []
+      window.deleted = []
+      window.theirEdit = () => {
+        const t = p.doc.getText('trix')
+        const units = t.toDelta().map((op) => (typeof op.insert === 'string' ? op.insert : '￼')).join('')
+        const pos = rand(Math.max(1, units.length - 1))
+        const r = rand(10)
+        p.doc.transact(() => {
+          if (r < 4) { const ch = String.fromCharCode(next++); window.theirs.push(ch); t.insert(pos, ch, {}) } else if (r < 6) {
+            const n = Math.min(1 + rand(5), units.length - 1 - pos)
+            if (n > 0 && !units.slice(pos, pos + n).includes('\n')) { for (const ch of units.slice(pos, pos + n)) window.deleted.push(ch); t.delete(pos, n) }
+          } else if (r < 8) { const n = Math.min(1 + rand(6), units.length - 1 - pos); if (n > 0) t.format(pos, n, { bold: rand(2) === 0 ? true : null }) } else if (r < 9) t.insert(pos, '\n', { blockBreak: true })
+          else { const end = units.indexOf('\n', pos); if (end >= 0) t.format(end, 1, { block: [['heading1'], ['quote'], null][rand(3)] }) }
+        }, 'a peer')
+      }
+    }, 1 + rand(2147483000))
+    await page.evaluate(() => { window.ytDemo.peers[0].element.focus(); window.drops = 0; document.addEventListener('drop', () => { window.dropped = true; window.drops++ }, true) })
+    for (let round = 0; round < 6; round++) {
+      const len = await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().getLength())
+      const from = rand(len - 8)
+      const n = 2 + rand(5)
+      let to = rand(len - 1)
+      if (to >= from - 1 && to <= from + n + 1) to = (from + n + 9) % (len - 1)
+      // (not straight after the key before: Trix draws what a key did a moment later, and puts the caret back where the key left it)
+      await page.waitForTimeout(150)
+      await page.evaluate(([a, b]) => window.ytDemo.peers[0].editor.setSelectedRange([a, b]), [from, from + n])
+      await page.waitForTimeout(300)
+      const grab = await at(page, from + 1)
+      const drop = await at(page, to)
+      if (grab.y < 5 || grab.y > 690 || drop.y < 5 || drop.y > 690) continue
+      const maybe = async () => { const k = rand(4); for (let j = 0; j < k; j++) await page.evaluate(() => window.theirEdit()); if (k > 0) await page.waitForTimeout(rand(60)) }
+      await page.mouse.move(grab.x + 3, grab.y)
+      await page.mouse.down()
+      await page.waitForTimeout(450)
+      await maybe()
+      for (let k = 1; k <= 5; k++) {
+        await page.mouse.move(grab.x + 3 + (drop.x - grab.x - 3) * k / 5, grab.y + (drop.y - grab.y) * k / 5)
+        await page.waitForTimeout(25)
+        if (rand(3) === 0) await maybe()
+      }
+      await page.mouse.move(drop.x + 1, drop.y)
+      await page.waitForTimeout(25)
+      await page.mouse.up()
+      if (rand(2) === 0) await maybe()
+      await page.waitForTimeout(150 + rand(150))
+      // (and the user goes on typing, where the drop left the caret)
+      // (where the press took nothing along, the mouse made a selection and no drag: that is not to be typed over)
+      if (!(await page.evaluate(() => { const was = window.dropped; window.dropped = false; return was }))) await page.keyboard.press('ArrowRight')
+      const ch = String.fromCharCode(0x5e00 + round)
+      blocks.push(ch)
+      await page.keyboard.type(ch)
+    }
+    const out = await converge(page)
+    const { theirs, deleted } = await page.evaluate(() => ({ theirs: window.theirs, deleted: window.deleted }))
+    const count = (ch) => out.split(ch).length - 1
+    const all = Array.from(blocks.join('').replace(/ /g, '')).concat(theirs)
+    expect(all.filter((ch) => count(ch) > 1), 'there twice: ' + JSON.stringify(out)).toEqual([])
+    expect(all.filter((ch) => count(ch) === 0 && !deleted.includes(ch)), 'gone: ' + JSON.stringify(out)).toEqual([])
+    expect(await consistent(page)).toEqual([true, true])
+    await expect.poll(() => rendered(page)).toEqual([true, true])
+    expect(page.debugFailures).toEqual([])
+  })
 }

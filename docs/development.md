@@ -103,7 +103,9 @@ deletes it, joins the blocks or deletes the block it is going to, at three
 moments of the drag. (The button is held for half a second before the
 mouse moves: Chromium takes a move straight after the press for a new
 selection. WebKit is skipped: a drag by Playwright's mouse moves nothing
-there, in Trix alone either.)
+there, in Trix alone either.) The same file drags runs of text at random
+while the other person types, deletes, formats and breaks blocks at random
+moments of the drag (`DRAG_SEEDS=1,2,3`).
 
 `tests/shown.spec.js` presses keys and toolbar buttons at random and holds
 the caret the others are shown to being where the user's own editor has
