@@ -263,3 +263,40 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
     expect(Object.values(judged).reduce((a, b) => a + b, 0)).toBeGreaterThan(Number(process.env.UI_ROUNDS || 30) / 2)
   })
 }
+
+test('trix: while the mouse button is down, the caret of someone who goes on typing stays on the text it was at', async ({ page }) => {
+  await open(page)
+  await caret(page, 0, 5)
+  const seen = () => page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+    const a = window.ytDemo.peers[0]
+    const mark = [...a.binding.overlay.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).find((r) => r.height > 5)
+    const want = a.editor.getClientRectAtPosition(a.editor.getDocument().toString().indexOf('Edit'))
+    return { shown: a.editor.getDocument().toString().slice(0, 24), off: mark && want ? Math.abs(Math.round(mark.left - want.left)) : null }
+  })
+  // the other person types before "Edit", their caret after what they typed
+  const theyType = (str) => page.evaluate((str) => {
+    const b = window.ytDemo.peers[1]; const Y = window.ytDemo.Y
+    const t = b.doc.getText('trix')
+    const i = t.toString().indexOf('Edit')
+    b.doc.transact(() => t.insert(i, str), 'a peer')
+    const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(t, i + str.length, -1))
+    b.binding.awareness.setLocalStateField('cursor', { anchor: at, head: at })
+  }, str)
+  await theyType('')
+  await expect.poll(async () => (await seen()).off).toBeLessThan(3)
+  const p = await page.evaluate(() => { const r = window.ytDemo.peers[0].editor.getClientRectAtPosition(2); return { x: r.left, y: r.top + r.height / 2 } })
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  for (const move of [0, 40]) {
+    await page.mouse.move(p.x + move, p.y)
+    await theyType('WWWW')
+    await page.waitForTimeout(100)
+    // (their text waits, and their caret, which is in it, is drawn where it was before)
+    expect(await seen()).toEqual({ shown: 'Hello world. Edit me in ', off: expect.any(Number) })
+    expect((await seen()).off).toBeLessThan(3)
+  }
+  await page.mouse.up()
+  await expect.poll(async () => (await seen()).shown).toBe('Hello world. WWWWWWWWEdi')
+  await expect.poll(async () => (await seen()).off).toBeLessThan(3)
+})

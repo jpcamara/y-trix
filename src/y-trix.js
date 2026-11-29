@@ -1748,6 +1748,8 @@ export class TrixBinding {
     this.onPageSelection = () => { if (this.isFocused()) this.onSelectionChange() }
     this.element.ownerDocument.addEventListener('selectionchange', this.onPageSelection)
     this.onRender = () => this.renderCursors()
+    /** The last cursor of each of the others that had a place in the editor. */
+    this.cursorsShown = new Map()
     this.awareness.on('change', this.onRender)
     this.element.addEventListener('trix-render', this.onRender)
     // (what is typed through an input method is not drawn by Trix: the
@@ -1794,16 +1796,24 @@ export class TrixBinding {
         return sm.createDOMRangeFromLocationRange(document.locationRangeFromRange([s, e]))
       } catch (err) { return null }
     }
-    this.awareness.getStates().forEach((state, clientID) => {
+    const states = this.awareness.getStates()
+    for (const id of Array.from(this.cursorsShown.keys())) if (!states.has(id)) this.cursorsShown.delete(id)
+    states.forEach((state, clientID) => {
       if (clientID === this.awareness.clientID || !state || typeof state !== 'object' || !state.cursor || typeof state.cursor !== 'object') return
       const user = state.user
       const color = cursorColor(user)
       let a, h
-      try {
-        a = this.relativeToIndex(Y.createRelativePositionFromJSON(state.cursor.anchor))
-        h = this.relativeToIndex(Y.createRelativePositionFromJSON(state.cursor.head))
-      } catch (e) { return }
-      if (a === null || h === null) return
+      const place = (cursor) => {
+        try {
+          a = this.relativeToIndex(Y.createRelativePositionFromJSON(cursor.anchor))
+          h = this.relativeToIndex(Y.createRelativePositionFromJSON(cursor.head))
+        } catch (e) { a = h = null }
+        return a !== null && h !== null
+      }
+      // (A caret in text that waits to be shown has no place in the editor
+      // yet: it stays where it was last, with the text it was in then.)
+      if (place(state.cursor)) this.cursorsShown.set(clientID, state.cursor)
+      else if (!this.held || !this.cursorsShown.has(clientID) || !place(this.cursorsShown.get(clientID))) return
       a = Math.min(a, max); h = Math.min(h, max)
       const sx = win.scrollX
       const sy = win.scrollY
