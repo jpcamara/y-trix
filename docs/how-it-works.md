@@ -82,6 +82,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   for that moment the binding reads the caret from the page: a change from
   someone else right after a click used to put the caret back where it was
   before the click.
+  A drag of selected text ends with a drop and no mouseup. Trix moves the
+  text at the drop and, until it has drawn that, says the moved text is
+  selected at its new place; so the changes that waited are shown only
+  after that render (a selection put back from before it stayed, and the
+  next key typed over the word that was dragged).
 - The reader's place: Trix makes all its nodes anew at every render, so
   the browser does not keep what is on screen where it is, and lines that
   someone adds above pushed what the user was reading or typing down the
