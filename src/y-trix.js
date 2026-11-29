@@ -1237,6 +1237,20 @@ export class TrixBinding {
         backwards = !order.collapsed
       }
     } catch (e) {}
+    // An end of the selection at the very start of a block's element,
+    // before the comment Trix marks a block with (Shift and End, or Shift
+    // and the down arrow, leave it there): the page has the break before
+    // that block selected and the next key takes it away, though Trix's
+    // range stops short of it. Trix's range would put that end at the end
+    // of the block before, so it is put back where it was.
+    const atStart = (node, offset) => !!node && node.nodeType === 1 && offset === 0 && !!node.firstChild && node.firstChild.nodeType === 8 && node.firstChild.data === 'block' && node !== this.element
+    let overBreak = null
+    try {
+      if (focused && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+        overBreak = [atStart(domSel.anchorNode, domSel.anchorOffset), atStart(domSel.focusNode, domSel.focusOffset)]
+        if (!overBreak[0] && !overBreak[1]) overBreak = null
+      }
+    } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
     // elsewhere on the page): its selection is the field's own, not a range
@@ -1300,6 +1314,7 @@ export class TrixBinding {
           domSel.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset)
         }
       } catch (e) {}
+      if (overBreak) this.placeOverBreak(domSel, overBreak)
     } else if (field && field.element === active && active.isConnected) {
       if (this.element.ownerDocument.activeElement !== active) active.focus({ preventScroll: true })
       try { active.setSelectionRange(Math.min(field.start, active.value.length), Math.min(field.end, active.value.length), field.direction || 'none') } catch (e) {}
@@ -1454,6 +1469,43 @@ export class TrixBinding {
       else domSel.setBaseAndExtent(dom.startContainer, dom.startOffset, dom.endContainer, dom.endOffset)
       return true
     } catch (e) { return false }
+  }
+
+  /**
+   * Move an end of the page's selection from the end of a block to the very
+   * start of the next block's element, where it was before the document was
+   * drawn again (see setDocumentRemote). Only if Trix reads both places as
+   * the same one, so its own range does not change.
+   * @param {Selection} domSel
+   * @param {boolean[]} which the anchor, the focus
+   */
+  placeOverBreak (domSel, which) {
+    try {
+      if (domSel.rangeCount === 0 || domSel.isCollapsed) return
+      const mapper = this.controller.selectionManager.locationMapper
+      const doc = this.composition.document
+      const ends = [[domSel.anchorNode, domSel.anchorOffset], [domSel.focusNode, domSel.focusOffset]]
+      let changed = false
+      for (const k of [0, 1]) {
+        if (!which[k]) continue
+        const [node, offset] = ends[k]
+        if (!this.element.contains(node)) continue
+        const walker = this.element.ownerDocument.createTreeWalker(this.element, 1 /* NodeFilter.SHOW_ELEMENT */)
+        walker.currentNode = node
+        let next = null
+        for (let n = walker.nextNode(), tries = 0; n && tries < 50; n = walker.nextNode(), tries++) {
+          if (n.contains(node)) continue
+          if (n.firstChild && n.firstChild.nodeType === 8 && n.firstChild.data === 'block' && (node.compareDocumentPosition(n) & 4 /* Node.DOCUMENT_POSITION_FOLLOWING */)) { next = n; break }
+        }
+        if (!next) continue
+        const here = mapper.findLocationFromContainerAndOffset(node, offset)
+        const there = mapper.findLocationFromContainerAndOffset(next, 0)
+        if (!here || !there || doc.positionFromLocation(here) !== doc.positionFromLocation(there)) continue
+        ends[k] = [next, 0]
+        changed = true
+      }
+      if (changed) domSel.setBaseAndExtent(ends[0][0], ends[0][1], ends[1][0], ends[1][1])
+    } catch (e) {}
   }
 
   /**

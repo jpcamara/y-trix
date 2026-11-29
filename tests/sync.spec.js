@@ -789,6 +789,45 @@ test('trix: a block break selected with Shift and the right arrow is still selec
   expect(await text(page, 1)).toBe('Hello world. Edit me in either editor.bSecond paragraph.\n')
 })
 
+test('trix: a selection made up to an empty last block still takes its break away after someone else\'s change', async ({ page, context }) => {
+  // (Trix's range stops at the end of the block before, though the page has the break selected and the next key takes it away)
+  test.skip(!!test.info().project.metadata?.trix, 'Trix 2.1.15 keeps the break when a key is typed over a selection it knows of')
+  // The same keys in a page without the binding say what should come of it.
+  const alone = await context.newPage()
+  const got = []
+  for (const p of [alone, page]) {
+    await p.bringToFront()
+    await open(p)
+    if (p === alone) await p.evaluate(() => window.ytDemo.peers.forEach((peer) => peer.binding.destroy()))
+    await caret(p, 0, 'end')
+    await p.evaluate(() => window.ytDemo.peers[0].editor.activateAttribute('quote'))
+    await p.keyboard.type('q', { delay: 40 })
+    for (const key of ['Enter', 'Enter']) { await p.keyboard.press(key); await p.waitForTimeout(60) }
+    // (from the very start of the last block's element back into the first paragraph, as Shift and End leave it on a Mac)
+    await p.evaluate(() => {
+      const el = window.ytDemo.peers[0].element
+      const last = el.lastElementChild
+      const walker = document.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */)
+      let node
+      while ((node = walker.nextNode()) && !node.data.includes('Edit me')) { /* the first paragraph's plain text */ }
+      getSelection().setBaseAndExtent(last, 0, node, node.data.length - 1)
+    })
+    await p.waitForTimeout(100)
+    if (p === page) {
+      for (const phase of [0, 1]) {
+        await p.evaluate((phase) => { const peer = window.ytDemo.peers[1]; const t = peer.doc.getText('trix'); peer.doc.transact(() => { if (phase === 0) t.insert(3, 'Q', {}); else t.delete(3, 1) }, 'elsewhere') }, phase)
+        await p.waitForTimeout(80)
+      }
+    }
+    await p.keyboard.type('b')
+    await p.waitForTimeout(150)
+    got.push(await text(p, 0))
+  }
+  await converge(page)
+  expect(got[1]).toBe(got[0])
+  expect(got[0]).toContain('editorb')
+})
+
 test('trix: a key typed after a space at a line break goes after the space when someone else\'s change drew the block again', async ({ page }) => {
   // (Trix draws that space plain, where the browser had a non-breaking one, and Chromium then types before it)
   await open(page)
