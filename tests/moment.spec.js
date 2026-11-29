@@ -20,7 +20,8 @@ const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 for (const wild of [false, true]) {
   for (const seed0 of (process.env.MOMENT_SEEDS || '1,2').split(',').map(Number)) {
-    test(`trix: someone else's change at the worst moment, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ page, browserName }) => {
+    test(`trix: someone else's change at the worst moment, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ page, browserName, context }) => {
+      if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
       test.setTimeout(180000)
       let seed = seed0 * 6007 + (wild ? 17 : 0) + 1
       const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
@@ -107,6 +108,26 @@ for (const wild of [false, true]) {
           const name = pick(['bullet', 'number', 'quote', 'heading1', 'code', 'increaseNestingLevel', 'decreaseNestingLevel', 'bold', 'italic', 'strike'])
           log.push(name)
           await page.locator(`trix-toolbar [data-trix-attribute=${name}], trix-toolbar [data-trix-action=${name}]`).first().click({ timeout: 600 }).catch(() => {})
+        } else if (r < 85 && browserName === 'chromium' && rand(2) === 0) {
+          // a few characters cut with the real keys and pasted somewhere else (the clipboard answers to the keys in Chromium only)
+          const n = 1 + rand(5)
+          const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+          const m = 1 + rand(4)
+          log.push(`cut x${n}, ${key} x${m}, paste`)
+          for (let k = 0; k < n; k++) await page.keyboard.press('Shift+ArrowLeft')
+          // (asked once Trix has heard of the selection: it hears a moment after the key)
+          await page.waitForTimeout(60)
+          const had = await page.evaluate(() => { const r = window.ytDemo.peers[0].editor.getSelectedRange(); return r[1] - r[0] })
+          if (had === 0) await page.keyboard.press('ArrowLeft')
+          if (had > 0) {
+            // (the clipboard is read and written a moment after the key: a key pressed sooner than a hand can press it comes before
+            // the cut or the paste it should come after, in Trix alone too)
+            await page.keyboard.press(`${mod}+x`)
+            await page.waitForTimeout(120)
+            for (let k = 0; k < m; k++) await page.keyboard.press(key)
+            await page.keyboard.press(`${mod}+v`)
+            await page.waitForTimeout(150)
+          }
         } else if (r < 85 && browserName !== 'firefox') {
           // a paste, plain or with formats and blocks (Firefox does not hand a paste event made by a script to Trix)
           const a = String.fromCharCode(next++); const b = String.fromCharCode(next++)
