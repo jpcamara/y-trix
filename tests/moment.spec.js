@@ -9,8 +9,10 @@
 // key did a frame later). MOMENT_SEEDS=1,2,3 MOMENT_STEPS=120 pick the
 // runs. Every character has a code of its own: in the first kind of run
 // nothing deletes and every character typed, by either, has to be there
-// exactly once; in the second (Backspace, undo, typing over a selection)
-// the editors have to show the same document with no character twice.
+// exactly once; in the second (Backspace, undo, typing over a selection,
+// a cut) the editors have to show the same document with no character
+// twice. The user also pastes (plain text, formats, blocks) and, in
+// Chromium, types through an input method.
 import { test, expect } from '@playwright/test'
 import { open, text, converge } from './helpers.js'
 
@@ -18,7 +20,7 @@ const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 for (const wild of [false, true]) {
   for (const seed0 of (process.env.MOMENT_SEEDS || '1,2').split(',').map(Number)) {
-    test(`trix: someone else's change at the worst moment, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ page }) => {
+    test(`trix: someone else's change at the worst moment, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ page, browserName }) => {
       test.setTimeout(180000)
       let seed = seed0 * 6007 + (wild ? 17 : 0) + 1
       const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
@@ -55,13 +57,13 @@ for (const wild of [false, true]) {
           Y.applyUpdate(mine.doc, Y.encodeStateAsUpdate(other.doc, Y.encodeStateVector(mine.doc)), 'remote')
         }
         const later = (fn) => { const c = new MessageChannel(); c.port1.onmessage = fn; c.port2.postMessage(0) }
-        for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'selectionchange', 'input']) {
+        for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'selectionchange', 'input', 'beforeinput', 'paste', 'compositionstart', 'compositionupdate', 'compositionend']) {
           document.addEventListener(type, (event) => {
             if (type !== 'selectionchange' && !mine.element.contains(event.target)) return
             if (window.momentsOff) return
             const r = rand(12)
             // (not inside an input event itself: no network brings a change in the middle of the browser's own handling of a key)
-            if (r === 0 && type !== 'input') hand('before ' + type)
+            if (r === 0 && ['keydown', 'keyup', 'mousedown', 'mouseup', 'selectionchange'].includes(type)) hand('before ' + type)
             else if (r === 1) later(() => hand('task after ' + type))
             else if (r === 2) window.requestAnimationFrame(() => hand('frame after ' + type))
             else if (r === 3) setTimeout(() => hand('soon after ' + type), rand(30))
@@ -71,6 +73,8 @@ for (const wild of [false, true]) {
       const typed = []
       let next = 0x4e00
       const log = []
+      // (an input method, through the DevTools protocol: Chromium only)
+      const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
       const focus = () => page.evaluate(() => { const el = window.ytDemo.peers[0].element; if (document.activeElement !== el) el.focus() })
       await focus()
       for (let step = 0; step < Number(process.env.MOMENT_STEPS || 120); step++) {
@@ -103,7 +107,40 @@ for (const wild of [false, true]) {
           const name = pick(['bullet', 'number', 'quote', 'heading1', 'code', 'increaseNestingLevel', 'decreaseNestingLevel', 'bold', 'italic', 'strike'])
           log.push(name)
           await page.locator(`trix-toolbar [data-trix-attribute=${name}], trix-toolbar [data-trix-action=${name}]`).first().click({ timeout: 600 }).catch(() => {})
-        } else if (r < 90) {
+        } else if (r < 85 && browserName !== 'firefox') {
+          // a paste, plain or with formats and blocks (Firefox does not hand a paste event made by a script to Trix)
+          const a = String.fromCharCode(next++); const b = String.fromCharCode(next++)
+          typed.push(a, b)
+          const kind = rand(3)
+          log.push(`paste ${a}${b} (${kind})`)
+          await page.evaluate(async ({ a, b, kind }) => {
+            // (a paste made by a script can come before the browser has told anyone that the key before it moved the selection, which a
+            // paste by hand does not: Trix by itself then pastes over what was selected before that key)
+            await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+            const d = new DataTransfer()
+            d.setData('text/plain', kind === 2 ? a + '\n' + b : a + b)
+            if (kind === 1) d.setData('text/html', `<strong>${a}</strong><em>${b}</em>`)
+            if (kind === 2) d.setData('text/html', `<h1>${a}</h1><ul><li>${b}</li></ul>`)
+            // (as the browser does it: the paste event, and when Trix leaves that one alone, the input event that carries what is pasted)
+            const el = window.ytDemo.peers[0].element
+            if (el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))) {
+              const input = new InputEvent('beforeinput', { inputType: 'insertFromPaste', dataTransfer: d, bubbles: true, cancelable: true })
+              // (WebKit leaves what is pasted off an input event made by a script)
+              if (!input.dataTransfer) Object.defineProperty(input, 'dataTransfer', { value: d })
+              el.dispatchEvent(input)
+            }
+          }, { a, b, kind })
+        } else if (r < 88 && cdp) {
+          // a word through an input method, with a pause between its steps for others' changes to land in
+          const a = String.fromCharCode(next++); const b = String.fromCharCode(next++)
+          typed.push(a, b)
+          log.push(`compose ${a}${b}`)
+          await cdp.send('Input.imeSetComposition', { text: 'n', selectionStart: 1, selectionEnd: 1 })
+          await page.waitForTimeout(rand(40))
+          await cdp.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
+          await page.waitForTimeout(rand(40))
+          await cdp.send('Input.insertText', { text: a + b })
+        } else if (r < 92) {
           const at = rand(1000)
           const p = await page.evaluate((at) => {
             const { editor } = window.ytDemo.peers[0]
@@ -113,7 +150,12 @@ for (const wild of [false, true]) {
           log.push('click')
           if (p && p.y > 0 && p.y < 700) await page.mouse.click(p.x, p.y)
         } else if (wild) {
-          if (r < 95) {
+          if (r < 93) {
+            const n = 1 + rand(4)
+            log.push(`cut x${n}`)
+            for (let k = 0; k < n; k++) await page.keyboard.press('Shift+ArrowLeft')
+            await page.keyboard.press(`${mod}+x`)
+          } else if (r < 95) {
             const n = 1 + rand(3)
             const key = pick(['Backspace', 'Backspace', 'Delete'])
             log.push(`${key} x${n}`)
