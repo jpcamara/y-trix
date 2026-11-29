@@ -18,6 +18,14 @@ import { open, text, converge } from './helpers.js'
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
+// The keys of a Mac that move, select and delete by word and by line, the
+// ones that come from Emacs (Control+K cuts to the end of the line,
+// Control+T swaps two letters, Control+O opens a line) among them.
+const mac = process.platform === 'darwin'
+const MORE_MOVES = mac ? ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Meta+ArrowLeft', 'Meta+ArrowRight', 'Control+a', 'Control+e', 'Control+f', 'Control+b', 'Control+n', 'Control+p', 'PageUp', 'PageDown', 'Control+o'] : ['Control+ArrowLeft', 'Control+ArrowRight', 'PageUp', 'PageDown']
+const MORE_SELECTS = mac ? ['Alt+Shift+ArrowLeft', 'Alt+Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown', 'Meta+Shift+ArrowLeft', 'Meta+Shift+ArrowRight'] : ['Control+Shift+ArrowLeft', 'Control+Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+Home', 'Shift+End']
+const MORE_DELETES = mac ? ['Alt+Backspace', 'Alt+Delete', 'Meta+Backspace', 'Control+k', 'Control+t', 'Control+h', 'Control+d'] : ['Control+Backspace', 'Control+Delete']
+
 for (const wild of [false, true]) {
   for (const seed0 of (process.env.MOMENT_SEEDS || '1,2').split(',').map(Number)) {
     test(`trix: someone else's change at the worst moment, ${wild ? 'anything goes' : 'every character typed is kept'} (seed ${seed0})`, async ({ page, browserName, context }) => {
@@ -92,18 +100,18 @@ for (const wild of [false, true]) {
           log.push('Enter')
           await page.keyboard.press(rand(4) === 0 ? 'Shift+Enter' : 'Enter')
         } else if (r < 66) {
-          const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
+          const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].concat(MORE_MOVES))
           const n = key.startsWith('Arrow') ? 1 + rand(6) : 1
           log.push(`${key} x${n}`)
           for (let k = 0; k < n; k++) await page.keyboard.press(key)
         } else if (r < 76) {
-          const dir = pick(['Shift+ArrowLeft', 'Shift+ArrowRight'])
-          const n = 1 + rand(8)
+          const dir = pick(['Shift+ArrowLeft', 'Shift+ArrowRight'].concat(MORE_SELECTS))
+          const n = dir.includes('Arrow') && !dir.includes('Alt') ? 1 + rand(8) : 1
           const then = pick([`${mod}+b`, `${mod}+i`])
           log.push(`${dir} x${n} then ${then}`)
           for (let k = 0; k < n; k++) await page.keyboard.press(dir)
           await page.keyboard.press(then)
-          await page.keyboard.press(dir.includes('Left') ? 'ArrowLeft' : 'ArrowRight')
+          await page.keyboard.press(/Left|Up|Home/.test(dir) ? 'ArrowLeft' : 'ArrowRight')
         } else if (r < 82) {
           const name = pick(['bullet', 'number', 'quote', 'heading1', 'code', 'increaseNestingLevel', 'decreaseNestingLevel', 'bold', 'italic', 'strike'])
           log.push(name)
@@ -181,7 +189,7 @@ for (const wild of [false, true]) {
             await page.keyboard.press(`${mod}+x`)
           } else if (r < 95) {
             const n = 1 + rand(3)
-            const key = pick(['Backspace', 'Backspace', 'Delete'])
+            const key = pick(['Backspace', 'Backspace', 'Delete'].concat(MORE_DELETES))
             log.push(`${key} x${n}`)
             for (let k = 0; k < n; k++) await page.keyboard.press(key)
           } else if (r < 98) {
