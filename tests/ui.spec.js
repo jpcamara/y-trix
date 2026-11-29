@@ -23,7 +23,7 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
     const judged = {}
 
     // the others edit, in Y (text someone else types exactly at a point goes after it)
-    const others = () => page.evaluate(({ s, n }) => {
+    const edit = () => page.evaluate(({ s, n }) => {
       let seed = s
       const rand = (k) => { seed = (seed * 16807) % 2147483647; return seed % k }
       const pick = (a) => a[rand(a.length)]
@@ -50,6 +50,24 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
       }
       return did
     }, { s: 1 + rand(2147483000), n: 1 + rand(3) })
+
+    // What the others did has reached the user's document, and with
+    // `drawn`, the user's editor shows it. On a slow machine neither is so
+    // after a fixed wait, and positions asked for meanwhile are of an
+    // older document than the one the selection is read in.
+    const arrived = async (drawn) => {
+      for (let k = 0; k < 60; k++) {
+        const ok = await page.evaluate((drawn) => {
+          const [a, b, c] = window.ytDemo.peers
+          const text = a.doc.getText('trix').toString()
+          if (text !== b.doc.getText('trix').toString() || text !== c.doc.getText('trix').toString()) return false
+          return !drawn || a.editor.getDocument().toString().replace(/\ufffc/g, '') === text
+        }, drawn)
+        if (ok) return
+        await page.waitForTimeout(25)
+      }
+    }
+    const others = async () => { const did = await edit(); await arrived(false); return did }
 
     // the user's selection as the page has it, in document positions, and which way it runs
     const selection = () => page.evaluate(() => {
@@ -84,6 +102,7 @@ for (const seed0 of (process.env.UI_SEEDS || '1,2,3').split(',').map(Number)) {
     const judge = (kind, ok, detail) => { judged[kind] = (judged[kind] || 0) + 1; if (!ok) wrong.push({ kind, ...detail }) }
 
     for (let round = 0; round < Number(process.env.UI_ROUNDS || 30); round++) {
+      await arrived(true)
       const len = await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().getLength())
       const at = rand(len)
       const kind = ['click', 'drag', 'backwards', 'format', 'dialog', 'attachment'][rand(6)]
