@@ -128,3 +128,20 @@ for (const [what, [change, before]] of Object.entries(elsewhere)) {
     }
   }
 }
+
+for (const selected of [false, true]) {
+  test(`trix: a file chosen with the toolbar's button goes ${selected ? 'over what was selected' : 'where the caret was'}, after someone else typed while the chooser was open`, async ({ page }) => {
+    await open(page)
+    await caret(page, 0, 12)
+    if (selected) { await page.evaluate(() => window.ytDemo.peers[0].editor.setSelectedRange([13, 17])); await page.waitForTimeout(100) }
+    const opened = page.waitForEvent('filechooser')
+    await page.locator('trix-toolbar').first().locator('[data-trix-action=attachFiles]').click()
+    const chooser = await opened
+    await page.evaluate(() => { const p = window.ytDemo.peers[1]; p.doc.transact(() => p.doc.getText('trix').insert(0, 'AAAAA'), 'a peer'); window.ytDemo.syncAll() })
+    await page.waitForTimeout(300)
+    await chooser.setFiles({ name: 'f.txt', mimeType: 'text/plain', buffer: Buffer.from('x') })
+    await page.waitForTimeout(400)
+    expect((await converge(page)).split('\nSecond')[0]).toBe('AAAAAHello world.' + (selected ? ' \ufffc' : '\ufffc Edit') + ' me in either editor.')
+    expect(await consistent(page)).toEqual([true, true])
+  })
+}
