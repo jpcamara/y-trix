@@ -747,6 +747,19 @@ export class TrixBinding {
         const now = manager.getLocationRange({ strict: false })
         if (now) return this.composition.document.rangeFromLocationRange(now)
       }
+      // Trix has changed its document and not drawn it yet (a letter is
+      // drawn at the next frame), and has noted where the caret is to go
+      // when it has. What it reads from the page meanwhile can be wrong: a
+      // letter typed right after an attachment is, until it is drawn, in
+      // one node with a character that only stands there to hold the
+      // caret, and Trix counts that one too. A change from someone else
+      // that came before the frame left the caret a place too far on, and
+      // what was typed next landed behind the following letter.
+      const asked = this.controller.requestedLocationRange
+      if (asked && this.controller.compositionRevisionWhenLocationRangeRequested === this.composition.revision && !(manager && manager.lockedLocationRange) && !this.composing) {
+        const to = this.composition.document.rangeFromLocationRange(asked)
+        if (to && typeof to[0] === 'number' && typeof to[1] === 'number') return to
+      }
       const range = this.composition.getSelectedRange() || null
       // With the end of a block and the start of the next selected (Shift
       // and the right arrow at the end of a line), Chromium's Trix says the

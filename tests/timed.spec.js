@@ -40,7 +40,18 @@ const ACTIONS = [
   ['the heading button', ['brave', 2, 0], [], 'button:heading1'],
   ['the quote button', ['one', 1, 0], [], 'button:quote'],
   ['the bullet button', ['brave', 1, 0], [], 'button:bullet'],
-  ['the code button', ['brave', 1, 0], [], 'button:code']
+  ['the code button', ['brave', 1, 0], [], 'button:code'],
+  // (with an attachment in a line of its own words, "pic" before it and "after" behind: a
+  // letter typed right behind one is, until Trix draws it, in a node with a
+  // character that only holds the caret)
+  ['a letter after an attachment', ['pic', 5, 0], [], 'x', 'attachment'],
+  ['a second letter after an attachment', ['pic', 5, 0], ['y'], 'x', 'attachment'],
+  ['a letter before an attachment', ['pic', 4, 0], [], 'x', 'attachment'],
+  ['Backspace after an attachment', ['pic', 5, 0], [], 'Backspace', 'attachment'],
+  ['Delete before an attachment', ['pic', 4, 0], [], 'Delete', 'attachment'],
+  ['Enter after an attachment', ['pic', 5, 0], [], 'Enter', 'attachment'],
+  ['an arrow key over an attachment', ['pic', 4, 0], [], 'ArrowRight', 'attachment'],
+  ['a letter over a selected attachment', ['pic', 4, 0], ['Shift+ArrowRight'], 'x', 'attachment']
 ]
 const all = !!process.env.TIMED_ALL
 // (the last three are in the line the user is in for some of the actions: a
@@ -49,12 +60,12 @@ const all = !!process.env.TIMED_ALL
 const REMOTES = all ? ['start', 'end', 'bold first', 'heading last', 'line start', 'delete hello', 'item in', 'in two', 'in quote', 'in world'] : ['start', 'heading last', 'in two']
 const KEY_MOMENTS = all
   ? ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange'].flatMap((e) => ['task', 'frame'].map((p) => [e, p])).concat([['keydown', 'now'], ['keydown', 'microtask'], ['keyup', 'now'], ['keyup', 'microtask']])
-  : [['keydown', 'task'], ['input', 'task'], ['input', 'frame'], ['keyup', 'task']]
+  : [['keydown', 'task'], ['keydown', 'frame'], ['input', 'task'], ['input', 'frame'], ['keyup', 'task']]
 const BUTTON_MOMENTS = all
   ? ['mousedown', 'mouseup', 'click'].flatMap((e) => ['now', 'microtask', 'task', 'frame'].map((p) => [e, p]))
   : [['mousedown', 'task'], ['click', 'task'], ['click', 'frame']]
 
-for (const [name, where, before, last] of ACTIONS) {
+for (const [name, where, before, last, attachment] of ACTIONS) {
   test(`trix: ${name}, and a change from someone else at an instant around it, ends as it does when the change comes later`, async ({ page }) => {
     test.setTimeout(all ? 600000 : 120000)
     const errors = []
@@ -68,10 +79,15 @@ for (const [name, where, before, last] of ACTIONS) {
       if (name === 'Backspace over a selection across blocks' && (remote === 'in two' || remote === 'in world')) continue
       const results = {}
       for (const [event, phase] of moments) {
-        await page.evaluate(async ({ HTML, where, remote, event, phase }) => {
+        await page.evaluate(async ({ HTML, where, remote, event, phase, attachment }) => {
           const [a, b] = window.ytDemo.peers
           a.element.focus()
-          a.editor.loadHTML(HTML)
+          a.editor.loadHTML(attachment ? HTML.replace('</div>', '</div><div>pic after</div>') : HTML)
+          if (attachment) {
+            const p = a.editor.getDocument().toString().indexOf('pic ') + 4
+            a.editor.setSelectedRange([p, p])
+            a.editor.insertAttachment(new window.Trix.Attachment({ content: '<b>@m</b>', contentType: 'mention' }))
+          }
           window.ytDemo.syncAll()
           await new Promise((resolve) => setTimeout(resolve, 30))
           const at = a.editor.getDocument().toString().indexOf(where[0]) + where[1]
@@ -91,7 +107,8 @@ for (const [name, where, before, last] of ACTIONS) {
             if (window.injected) return
             window.injected = true
             // (found by words the user's action leaves alone, whether or not it has been heard of here)
-            const y = b.doc.getText('trix'); const u = y.toString()
+            // (a character for an attachment, as Y counts)
+            const y = b.doc.getText('trix'); const u = y.toDelta().map((op) => typeof op.insert === 'string' ? op.insert : '\uFFFC').join('')
             b.doc.transact(() => {
               if (remote === 'start') y.insert(u.indexOf('Hello'), 'RR')
               if (remote === 'end') y.insert(u.indexOf(' end') + 4, 'RR')
@@ -117,7 +134,7 @@ for (const [name, where, before, last] of ACTIONS) {
             }
             document.addEventListener(event, heard, true)
           }
-        }, { HTML, where, remote, event, phase })
+        }, { HTML, where, remote, event, phase, attachment: !!attachment })
         for (const key of before) { await page.keyboard.press(key); await page.waitForTimeout(40) }
         await page.evaluate(() => window.arm())
         if (last.startsWith('button:')) await page.locator(`trix-toolbar [data-trix-attribute=${last.slice(7)}]`).first().click()
