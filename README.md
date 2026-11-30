@@ -131,6 +131,11 @@ ytext.observe((event, transaction) => {
 })
 ```
 
+The same goes for code that changes the document in answer to a change (a
+handler that tidies what was typed, or adds something): run from
+`trix-change`, it runs in every open editor, and what it adds is added once
+by each. Do it for local changes only.
+
 There is no server-side renderer in this package. The HTML comes from a
 browser. If you need the content on a server without one, you can read the
 plain text from the `Y.Text`; see
