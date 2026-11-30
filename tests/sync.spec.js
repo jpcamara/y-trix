@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { open, html, text, caret, converge, docJSON, quiet } from './helpers.js'
+import { open, html, text, caret, converge, docJSON, quiet, consistent } from './helpers.js'
 
 const mod = 'ControlOrMeta'
 
@@ -926,3 +926,26 @@ for (const how of ['forwards', 'backwards']) {
     expect(page.debugFailures).toEqual([])
   })
 }
+
+test('trix: formats an app adds to Trix\'s configuration are shared like the others', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.Trix.config.textAttributes.underline = { tagName: 'u', inheritable: true, parser: (el) => el.tagName === 'U' }
+    window.Trix.config.textAttributes.color = { styleProperty: 'color', inheritable: true }
+    window.Trix.config.blockAttributes.heading2 = { tagName: 'h2', terminal: true, breakOnReturn: true, group: false }
+    const { editor, element } = window.ytDemo.peers[0]
+    element.focus()
+    editor.setSelectedRange([0, 5]); editor.activateAttribute('underline')
+    editor.setSelectedRange([6, 11]); editor.activateAttribute('color', 'rgb(255, 0, 0)')
+    editor.setSelectedRange([45, 45]); editor.activateAttribute('heading2')
+  })
+  await converge(page)
+  // the other person types inside each
+  await caret(page, 1, 2); await page.keyboard.type('X')
+  await caret(page, 1, 9); await page.keyboard.type('Y')
+  await caret(page, 1, 50); await page.keyboard.type('Z')
+  await converge(page)
+  for (const i of [0, 1]) expect((await html(page, i)).replace(/<!--.*?-->/g, '')).toBe('<div><u>HeXllo</u> <strong style="color: rgb(255, 0, 0);">woYrld</strong>. Edit me in either editor.</div><h2>Second paZragraph.</h2>')
+  expect(await consistent(page)).toEqual([true, true])
+  expect(page.debugFailures).toEqual([])
+})
