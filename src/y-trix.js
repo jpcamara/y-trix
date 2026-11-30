@@ -669,9 +669,14 @@ export class TrixBinding {
       if (at) { node = at.startContainer; offset = at.startOffset }
     }
     if (node === null || !this.element.contains(node)) return
+    // (not into an attachment, which is not text to put a caret in)
+    const el = node.nodeType === 1 ? node : node.parentNode
+    if (!el || !el.isContentEditable || (typeof el.closest === 'function' && el.closest('[data-trix-attachment], [data-trix-cursor-target]'))) return
     const range = doc.createRange()
     range.setStart(node, offset)
     range.collapse(true)
+    // (and only where Trix knows a place)
+    try { if (!this.controller.selectionManager.createLocationRangeFromDOMRange(range)) return } catch (e) { return }
     // (only within the line the browser went to)
     const there = range.getClientRects()[0]
     if (there && (there.bottom <= now.top || there.top >= now.bottom)) return
