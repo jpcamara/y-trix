@@ -352,3 +352,28 @@ for (const where of ['nowhere', 'in another block', 'in the first line', 'in the
     expect(await converge(page)).toMatch(/^R?R?The first line is.?.?.?Z/)
   })
 }
+
+for (const [key, start, want] of [['Shift+ArrowDown', 20, [20, 59]], ['Shift+ArrowUp', 62, [22, 62]]]) {
+  test(`trix: ${key} keeps its column through a short line when someone else types meanwhile`, async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => { const { editor, element } = window.ytDemo.peers[0]; element.focus(); editor.loadHTML('<div>The first line is a long one here</div><div>short</div><div>The third line is a long one too</div><div>last block</div>') })
+    await converge(page)
+    await page.waitForTimeout(200)
+    const p = await page.evaluate((start) => { const r = window.ytDemo.peers[0].editor.getClientRectAtPosition(start); return { x: r.left, y: r.top + r.height / 2 } }, start)
+    await page.mouse.click(p.x, p.y)
+    await page.waitForTimeout(300)
+    const range = () => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())
+    await page.keyboard.press(key)
+    await page.waitForTimeout(150)
+    await page.evaluate(() => { const q = window.ytDemo.peers[1]; const t = q.doc.getText('trix'); q.doc.transact(() => t.insert(t.toString().indexOf('last'), 'R'), 'a peer'); window.ytDemo.syncAll() })
+    await page.waitForTimeout(250)
+    await page.keyboard.press(key)
+    // (a letter either way is the same column)
+    await expect.poll(async () => { const r = await range(); return Math.abs(r[0] - want[0]) <= 2 && Math.abs(r[1] - want[1]) <= 2 }).toBe(true)
+    // and what is typed takes the place of what is selected
+    const selected = await range()
+    const length = (await converge(page)).length
+    await page.keyboard.type('Z')
+    expect((await converge(page)).length).toBe(length - (selected[1] - selected[0]) + 1)
+  })
+}

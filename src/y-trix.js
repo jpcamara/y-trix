@@ -472,7 +472,10 @@ export class TrixBinding {
     // line.
     this.goal = null
     this.onGoalKey = (event) => {
-      const vertical = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+      // (a modifier going down on its way to the next arrow is not another key)
+      if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
+      // (with Shift too, which takes the end of the selection up or down)
+      const vertical = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.metaKey && !event.ctrlKey
       if (!vertical || this.composing || this.destroyed) { this.goal = null; return }
       const here = this.caretRect()
       if (here === null) { this.goal = null; return }
@@ -634,11 +637,13 @@ export class TrixBinding {
     } catch (e) { return null }
   }
 
-  /** Where the caret is drawn, or null when something is selected or the caret is not in the editor. */
+  /** Where the caret is drawn (the end of the selection that moves, when something is selected), or null when it is not in the editor. */
   caretRect () {
     const selection = this.element.ownerDocument.defaultView.getSelection()
-    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed || !this.element.contains(selection.anchorNode)) return null
-    const range = selection.getRangeAt(0)
+    if (!selection || selection.rangeCount === 0 || !this.element.contains(selection.focusNode) || !this.element.contains(selection.anchorNode)) return null
+    const range = this.element.ownerDocument.createRange()
+    range.setStart(selection.focusNode, selection.focusOffset)
+    range.collapse(true)
     let rect = range.getClientRects()[0]
     if (!rect) {
       // (an empty line: the caret is in an element, before a line break)
@@ -648,7 +653,7 @@ export class TrixBinding {
     return rect && (rect.height > 0 || rect.width > 0) ? rect : null
   }
 
-  /** Puts the caret at `x` across in the line it is in, if it is not there (see onGoalKey). */
+  /** Puts the caret (or the moving end of the selection) at `x` across in the line it is in, if it is not there (see onGoalKey). */
   keepColumn (x) {
     const now = this.caretRect()
     if (now === null || Math.abs(now.left - x) < 2) return
@@ -670,11 +675,10 @@ export class TrixBinding {
     // (only within the line the browser went to)
     const there = range.getClientRects()[0]
     if (there && (there.bottom <= now.top || there.top >= now.bottom)) return
-    const location = this.controller.selectionManager.createLocationRangeFromDOMRange(range)
-    if (!location) return
-    const to = this.composition.document.rangeFromLocationRange(location)
-    const was = this.composition.getSelectedRange()
-    if (to && was && to[0] !== was[0]) this.editor.setSelectedRange([to[0], to[0]])
+    const selection = doc.defaultView.getSelection()
+    if (selection.focusNode === node && selection.focusOffset === offset) return
+    if (selection.isCollapsed) selection.setBaseAndExtent(node, offset, node, offset)
+    else selection.setBaseAndExtent(selection.anchorNode, selection.anchorOffset, node, offset)
   }
 
   safeSelectedRange () {
