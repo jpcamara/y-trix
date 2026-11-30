@@ -240,3 +240,23 @@ for (const how of ['undoes', 'writes to the shared text']) {
     expect(errors).toEqual([])
   })
 }
+
+for (const then of ['the mouse moves', 'a key is pressed', 'the correction is picked']) {
+  test(`trix: someone else's changes wait while a menu is open on the editor, until ${then}`, async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => window.ytDemo.peers[0].editor.loadHTML('<div>The quick brwn fox jumps.</div><div>Second.</div>'))
+    await docJSON(page, 0)
+    await caret(page, 0, 2)
+    const at = await page.evaluate(() => { const r = window.ytDemo.peers[0].editor.getClientRectAtPosition(12); return { x: r.left + 2, y: r.top + r.height / 2 } })
+    await page.mouse.click(at.x, at.y, { button: 'right' })
+    await page.evaluate(() => { const q = window.ytDemo.peers[1]; q.doc.transact(() => q.doc.getText('trix').insert(0, 'YY'), 'a peer'); window.ytDemo.syncAll() })
+    await page.waitForTimeout(300)
+    expect(await text(page, 0)).toBe('The quick brwn fox jumps.\nSecond.\n')
+    if (then === 'the mouse moves') await page.mouse.move(at.x + 30, at.y + 30)
+    if (then === 'a key is pressed') await page.keyboard.press('Escape')
+    if (then === 'the correction is picked') expect(await replace(page, 'brwn', 'brown')).toBe(true)
+    await expect.poll(() => text(page, 0)).toBe(then === 'the correction is picked' ? 'YYThe quick brown fox jumps.\nSecond.\n' : 'YYThe quick brwn fox jumps.\nSecond.\n')
+    expect(await docJSON(page, 1)).toBe(await docJSON(page, 0))
+    expect(await consistent(page)).toEqual([true, true])
+  })
+}

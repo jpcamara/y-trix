@@ -87,6 +87,14 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   selected at its new place; so the changes that waited are shown only
   after that render (a selection put back from before it stayed, and the
   next key typed over the word that was dragged).
+- A menu open on the editor (the right button, a long press): the
+  browser's menu offers corrections for the word that was clicked, which
+  it has marked in the text that is there, and a render replaces that
+  text. Remote changes wait from the `contextmenu` event until the next
+  thing the user does (the mouse moved, a key, the correction arriving),
+  ten seconds at the most. (The tests cannot open the browser's own menu:
+  what they check is that changes wait and are shown again, and that a
+  correction arriving as the browser sends it is applied.)
 - Carets while changes wait (a composition, the mouse button down): the
   editor's places are then the shadow's. The user's own caret is sent from
   there, so the others see it follow a word being composed; the caret

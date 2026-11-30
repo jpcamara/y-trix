@@ -421,10 +421,10 @@ export class TrixBinding {
     this.onCompositionEnd = () => {
       this.composing = false
       // after Trix (and Safari's late insertFromComposition) have finished
-      setTimeout(() => { if (!this.composing) { if (!this.pressed) this.release(); endComposeStep() } }, 0)
+      setTimeout(() => { if (!this.composing) { if (!this.pressed && !this.menu) this.release(); endComposeStep() } }, 0)
     }
     this.onBlur = () => {
-      if (!this.composing) { this.pressed = false; this.release(); endComposeStep(); return }
+      if (!this.composing) { this.pressed = false; this.menu = false; clearTimeout(this.menuTimer); this.release(); endComposeStep(); return }
       // (A composition does not outlive the focus. The browser says that it
       // ended, before the blur or right after it, except when the editor
       // was taken out of the page while a word was being composed: put back,
@@ -458,7 +458,7 @@ export class TrixBinding {
       // being shown draws nothing, so the wait has an end.)
       let waited = 0
       const show = () => {
-        if (this.pressed || this.composing || this.destroyed) return
+        if (this.pressed || this.composing || this.menu || this.destroyed) return
         const input = this.controller.inputController
         if (input && input.scheduledRender && waited++ < 10) { setTimeout(show, 20); return }
         this.release()
@@ -466,6 +466,32 @@ export class TrixBinding {
       setTimeout(show, 0)
     }
     this.onMouseMove = (event) => { if (this.pressed && event.buttons === 0) this.onMouseUp() }
+    // A menu opened on the editor (the right button, a long press): the
+    // browser's own menu offers its corrections for the word that was
+    // clicked, which it has marked in the text that is there, and a render
+    // by Trix replaces that text: the correction then picked does nothing.
+    // So the others' changes wait while the menu is open. Nothing says
+    // when it closes: the next thing the user does (the mouse moved, a key,
+    // the correction itself arriving) is taken for that, and ten seconds
+    // at the most.
+    this.menu = false
+    this.menuTimer = null
+    const endMenu = () => {
+      if (!this.menu) return
+      this.menu = false
+      clearTimeout(this.menuTimer)
+      this.pressed = true
+      this.onMouseUp()
+    }
+    this.onContextMenu = (event) => {
+      if (this.destroyed || !event.target || !this.element.contains(event.target)) return
+      this.pressed = false
+      this.menu = true
+      this.hold()
+      clearTimeout(this.menuTimer)
+      this.menuTimer = setTimeout(endMenu, 10000)
+    }
+    this.onMenuEnd = endMenu
     // Where the caret is in a text field that has the focus (see
     // setDocumentRemote), noted when the user does something in it: after a
     // render by Trix the field itself can say 0.
@@ -511,7 +537,9 @@ export class TrixBinding {
     for (const type of ['mousedown', 'beforeinput', 'blur']) element.addEventListener(type, this.onGoalEnd, true)
     this.win = element.ownerDocument.defaultView
     // (and if the button came up where no mouseup says so: a menu opening, the next move without it, or the window losing the focus)
-    for (const type of ['mouseup', 'dragend', 'drop', 'blur', 'contextmenu']) this.win.addEventListener(type, this.onMouseUp, true)
+    for (const type of ['mouseup', 'dragend', 'drop', 'blur']) this.win.addEventListener(type, this.onMouseUp, true)
+    this.win.addEventListener('contextmenu', this.onContextMenu, true)
+    for (const type of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'beforeinput']) this.win.addEventListener(type, this.onMenuEnd, true)
     this.win.addEventListener('mousemove', this.onMouseMove, true)
 
     // opts.undoManager: the app's own Y.UndoManager (one for several
@@ -2149,7 +2177,10 @@ export class TrixBinding {
     this.element.removeEventListener('keydown', this.onGoalKey, true)
     for (const type of ['mousedown', 'beforeinput', 'blur']) this.element.removeEventListener(type, this.onGoalEnd, true)
     this.win.removeEventListener('mousemove', this.onMouseMove, true)
-    for (const type of ['mouseup', 'dragend', 'drop', 'blur', 'contextmenu']) this.win.removeEventListener(type, this.onMouseUp, true)
+    for (const type of ['mouseup', 'dragend', 'drop', 'blur']) this.win.removeEventListener(type, this.onMouseUp, true)
+    this.win.removeEventListener('contextmenu', this.onContextMenu, true)
+    for (const type of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'beforeinput']) this.win.removeEventListener(type, this.onMenuEnd, true)
+    clearTimeout(this.menuTimer)
     this.element.removeEventListener('compositionstart', this.onCompositionStart)
     this.element.removeEventListener('compositionend', this.onCompositionEnd)
     this.element.removeEventListener('blur', this.onBlur)
