@@ -121,6 +121,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   as long as the user goes on pressing the two keys, and after a remote
   change it moves the caret, once the browser has taken it a line up or
   down, to that column of the line.
+  Not where the browser has not lost anything: in the first and the last
+  line, where the caret goes to the line's start or end, and for a key
+  pressed before the change came. The place it picks can be a letter away
+  from the one the browser would have picked, which rounds in a way of its
+  own (about one walk in twenty through lines of different sizes).
 - Undo and redo put the caret where Trix alone does: an undo where the
   selection was before the step (which Trix tells of just before it
   changes anything), a redo behind what it brought back.
