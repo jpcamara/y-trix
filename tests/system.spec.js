@@ -205,3 +205,38 @@ for (const who of ['every editor', 'the first editor only']) {
     expect(await consistent(page)).toEqual([true, true])
   })
 }
+
+for (const how of ['undoes', 'writes to the shared text']) {
+  test(`trix: a handler that ${how} in answer to someone else's change leaves the editors showing the shared document`, async ({ page }) => {
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)))
+    await open(page)
+    await caret(page, 0, 5)
+    await page.keyboard.type('ab')
+    await page.waitForTimeout(700)
+    // (a length limit, as an app might write one: over the limit, the last step is undone, or the text cut)
+    const max = await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().getLength() + 3)
+    await page.evaluate(({ max, how }) => {
+      window.ytDemo.peers.forEach((p) => {
+        let busy = false
+        let calls = 0
+        p.element.addEventListener('trix-change', () => {
+          if (busy || p.editor.getDocument().getLength() <= max || ++calls > 20) return
+          busy = true
+          try {
+            if (how === 'undoes') p.editor.undo()
+            else { const t = p.doc.getText('trix'); if (t.length > max) t.delete(max - 1, t.length - max) }
+          } finally { busy = false }
+        })
+      })
+    }, { max, how })
+    await page.evaluate(() => { const q = window.ytDemo.peers[1]; q.doc.transact(() => q.doc.getText('trix').insert(2, '123456789'), 'a peer'); window.ytDemo.syncAll() })
+    await page.waitForTimeout(1000)
+    const out = await converge(page)
+    // (their text is there once: put in a second time, it grew with every round)
+    expect(out.split('123456789').length - 1).toBe(1)
+    expect(out.length).toBeLessThan(max + 12)
+    expect(await consistent(page)).toEqual([true, true])
+    expect(errors).toEqual([])
+  })
+}

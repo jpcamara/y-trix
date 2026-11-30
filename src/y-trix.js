@@ -573,6 +573,10 @@ export class TrixBinding {
       this.scheduleVerify()
       if (tr.origin === this || tr.origin === this.inPlace) return
       if (this.held) return // shown when the composition ends
+      // (A change to the shared text made from inside Trix's notice of
+      // another one: the app's code undoing something in a trix-change
+      // handler. It is drawn when the first one is in.)
+      if (this.settingRemote) { this.remoteAgain = true; return }
       const before = this.debug ? this.debugState() : ''
       try {
         this.applyRemote(event)
@@ -756,6 +760,12 @@ export class TrixBinding {
    *   an ambiguous edit where the user made it
    */
   flushLocal (hint) {
+    // (The document that differs from the last one written can be the one
+    // the binding is just putting in for someone else's change, when the
+    // app's code does something from inside Trix's notice of it: an undo
+    // from a trix-change handler, say. Nothing of the user's is in it:
+    // written as theirs, it put the other person's text in a second time.)
+    if (this.settingRemote && this.composition.document === this.remoteDoc) { this.lastDoc = this.remoteDoc; return }
     if (!this.debug) { this.writeLocal(hint); this.frozenRange(); return }
     const before = this.debugState()
     this.writeLocal(hint)
@@ -1573,6 +1583,11 @@ export class TrixBinding {
     }
     this.remoteSel = null
     this.remoteSelRel = null
+    if (this.remoteAgain) {
+      this.remoteAgain = false
+      try { this.renderAll() } catch (e) { console.error('y-trix: redraw failed', e) }
+      return
+    }
     this.lastDoc = this.composition.document
     if (frozen && this.frozen) {
       try {
