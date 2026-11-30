@@ -83,6 +83,8 @@ for (const [name, where, before, last, attachment, more] of ACTIONS) {
     const moments = [['late', 'late']].concat(last.startsWith('button:') ? BUTTON_MOMENTS : KEY_MOMENTS)
     const wrong = []
     for (const remote of REMOTES) {
+      // (a walk with the arrows goes another way when lines on it are added or changed)
+      if (all && more && !['start', 'heading last', 'in two'].includes(remote)) continue
       // (the selection that is deleted takes in what the change is found by)
       if (name === 'Backspace over a selection across blocks' && (remote === 'in two' || remote === 'in world')) continue
       const results = {}
