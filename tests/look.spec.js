@@ -42,3 +42,13 @@ test('trix: the others\' carets are kept from screen readers', async ({ page }) 
   await open(page)
   expect(await page.evaluate(() => window.ytDemo.peers.map((p) => p.binding.overlay.getAttribute('aria-hidden')))).toEqual(['true', 'true'])
 })
+
+test('trix: the browser is told not to translate a shared document', async ({ page }) => {
+  await open(page)
+  // (a translation would be written to the shared document, for everyone)
+  const mark = () => page.evaluate(() => window.ytDemo.peers[0].element.getAttribute('translate'))
+  expect(await mark()).toBe('no')
+  expect(await page.evaluate(() => window.ytDemo.peers[0].element.value)).not.toContain('translate')
+  await page.evaluate(() => window.ytDemo.peers[0].binding.destroy())
+  expect(await mark()).toBe(null)
+})

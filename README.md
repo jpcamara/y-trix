@@ -162,6 +162,12 @@ Attachments are shared like any other content, including their captions.
   setting of one editor, and another client can write what it likes, so
   filter on the server too if it matters there.
 
+### Page translation
+
+The editor is marked `translate="no"` while it is bound. A browser that
+translates the page would otherwise rewrite the text in the editor, and the
+translation would go into the shared document for everyone.
+
 ### Remembering a place in the document
 
 A position you read from Trix (`editor.getSelectedRange()`) is a count of

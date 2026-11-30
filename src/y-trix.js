@@ -493,6 +493,12 @@ export class TrixBinding {
     this.undoManager.on('stack-item-added', this.onStackAdded)
     this.undoManager.on('stack-item-popped', this.onStackPopped)
     this.patchUndo()
+    // A browser that translates the page rewrites the text in the editor,
+    // Trix takes that for typing, and the translation would be written to
+    // the shared document, for everyone. So the editor is marked as not to
+    // be translated while it is bound.
+    this.translate = element.getAttribute('translate')
+    element.setAttribute('translate', 'no')
 
     // opts.attachments === false: this editor takes no files, and an
     // attachment in the shared document (anyone can put one there) is shown
@@ -1981,6 +1987,8 @@ export class TrixBinding {
     if (this.shadow) { this.doc.off('update', this.onDocUpdate); this.shadow.destroy() }
     this.ytext.unobserve(this.onYChange)
     this.composition.setDocument = this.origSetDocument
+    if (this.translate === null) this.element.removeAttribute('translate')
+    else this.element.setAttribute('translate', this.translate)
     delete this.composition.getLocationRange
     this.editor.filters.splice(0, this.editor.filters.length, ...this.origFilters)
     this.element.removeEventListener('trix-attachment-edit', this.onAttachmentEdit)
