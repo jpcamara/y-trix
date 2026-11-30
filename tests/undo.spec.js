@@ -146,3 +146,46 @@ test('trix: mending odd content that someone else wrote is not a step of the use
   await page.evaluate(() => window.ytDemo.peers[0].editor.undo())
   expect(await converge(page)).toContain('x\nyHello world')
 })
+
+// Where the caret is after a step is taken back and brought back.
+test('trix: after a redo the caret is behind what came back, and what is typed next follows it', async ({ page }) => {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await open(page)
+  await caret(page, 0, 12)
+  const range = () => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())
+  await page.keyboard.type('abc', { delay: 60 })
+  await page.waitForTimeout(700)
+  await page.keyboard.press(`${mod}+z`)
+  await expect.poll(range).toEqual([12, 12])
+  await page.keyboard.press(`${mod}+Shift+z`)
+  await expect.poll(range).toEqual([15, 15])
+  await page.keyboard.type('d')
+  expect(await converge(page)).toContain('Hello world.abcd Edit')
+  // a file that was put in
+  await page.waitForTimeout(700)
+  await page.evaluate(() => window.ytDemo.peers[0].editor.insertFile(new File(['x'], 'p.png', { type: 'image/png' })))
+  await page.waitForTimeout(700)
+  await page.keyboard.press(`${mod}+z`)
+  await expect.poll(range).toEqual([16, 16])
+  await page.keyboard.press(`${mod}+Shift+z`)
+  await expect.poll(range).toEqual([17, 17])
+})
+
+test('trix: undoing a deleted word leaves the caret where it was, with nothing selected', async ({ page }) => {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await open(page)
+  await caret(page, 0, 12)
+  const range = () => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())
+  await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace')
+  await page.waitForTimeout(700)
+  expect(await converge(page)).not.toContain('Hello world.')
+  await page.keyboard.press(`${mod}+z`)
+  expect(await converge(page)).toContain('Hello world. Edit')
+  await expect.poll(range).toEqual([12, 12])
+  // and again after it was brought back
+  await page.keyboard.press(`${mod}+Shift+z`)
+  await page.waitForTimeout(200)
+  await page.keyboard.press(`${mod}+z`)
+  expect(await converge(page)).toContain('Hello world. Edit')
+  await expect.poll(range).toEqual([12, 12])
+})

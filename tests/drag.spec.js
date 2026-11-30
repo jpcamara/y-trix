@@ -260,7 +260,7 @@ for (const when of ['never', 'while the button is down', 'during the drag', 'jus
   })
 }
 
-test('trix: a drag is one step to undo, and undoing it leaves what someone else wrote meanwhile and the caret where the word was let go of', async ({ page, browserName }) => {
+test('trix: a drag is one step to undo, and undoing it leaves what someone else wrote meanwhile and the word selected where it was', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'a drag by the test\'s mouse moves nothing in WebKit, in Trix alone either')
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
   await open(page)
@@ -284,13 +284,11 @@ test('trix: a drag is one step to undo, and undoing it leaves what someone else 
   await page.keyboard.press(`${mod}+z`)
   await page.waitForTimeout(200)
   expect(await converge(page)).toBe('AAAHello world. BBBEdit me in either editor.\nSecond CCCparagraph.\n')
-  // (The step was made while the others' changes waited, and its caret was
-  // counted in a document that had them already: it came back at the start
-  // of the line. "Second" and "world" end in the same letter, so the end
-  // of either is right.)
-  const caret = await page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())
-  expect([50, 51]).toContain(caret[0])
-  expect(caret[1]).toBe(caret[0])
+  // (The word is selected again where it was, as after an undo in Trix
+  // alone: the selection of before the step, kept with the text it was in.
+  // The step was made while the others' changes waited, and a selection
+  // counted in the document that had them already came back lines away.)
+  expect(await page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())).toEqual([9, 14])
   await page.keyboard.press(`${mod}+Shift+z`)
   await page.waitForTimeout(200)
   expect(await converge(page)).toBe('AAAHello . BBBEdit me in either editor.\nSecondworld CCCparagraph.\n')

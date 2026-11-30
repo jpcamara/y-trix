@@ -477,7 +477,13 @@ export class TrixBinding {
     if (!this.ownsUndo) this.undoManager.addTrackedOrigin(this)
     this.capturePause = this.undoManager.captureTimeout
     this.onStackAdded = (e) => {
-      e.stackItem.meta.set('selection', this.selectionToRelative())
+      // (The selection as it was before the step, which Trix tells of just
+      // before it changes anything: see recordUndoEntry. Read here, after
+      // the change, Trix could still have the selection of before in a text
+      // that had changed, and undoing a word deleted in Firefox selected the
+      // six letters after it.)
+      e.stackItem.meta.set('selection', this.undoSelection || this.selectionToRelative())
+      this.undoSelection = null
       this.updateActions()
     }
     this.onStackPopped = (e) => {
@@ -486,7 +492,14 @@ export class TrixBinding {
       // undo did nothing at all. See runUndo.)
       try {
         const sel = e.stackItem.meta.get('selection')
-        if (sel && this.isFocused()) this.restoreSelection(sel)
+        // (After a redo the caret goes behind what the step put back, as
+        // in Trix alone: left where it was when the step was undone, in
+        // front of it, what was typed next came before the words that had
+        // just come back.)
+        const after = e.type === 'redo' ? this.endOfChange(e) : null
+        if (after !== null && this.isFocused()) {
+          try { this.editor.setSelectedRange([after, after]) } catch (err) {}
+        } else if (sel && this.isFocused()) this.restoreSelection(sel)
         this.updateActions()
       } catch (err) { console.error('y-trix: the selection of an undo step could not be put back', err) }
     }
@@ -1766,6 +1779,24 @@ export class TrixBinding {
     return Math.min(abs.index, Math.max(0, this.composition.document.getLength() - 1))
   }
 
+  /** Where the last thing an undo or redo step changed in the text ends: behind what it put in, or where it took something out. Null if it changed nothing there. */
+  endOfChange (event) {
+    try {
+      const events = event.changedParentTypes && event.changedParentTypes.get(this.ytext)
+      if (!events) return null
+      let end = null
+      for (const each of events) {
+        if (each.target !== this.ytext) continue
+        let index = 0
+        for (const op of each.delta) {
+          if (op.retain !== undefined) index += op.retain
+          else if (op.insert !== undefined) { index += typeof op.insert === 'string' ? op.insert.length : 1; end = index } else if (op.delete !== undefined) end = index
+        }
+      }
+      return end === null ? null : Math.min(end, Math.max(0, this.composition.document.getLength() - 1))
+    } catch (e) { return null }
+  }
+
   restoreSelection ({ anchor, head }) {
     const a = this.relativeToIndex(anchor)
     const h = this.relativeToIndex(head)
@@ -1787,12 +1818,19 @@ export class TrixBinding {
     // is one step. Trix says before each change what kind it is, and makes
     // a new step unless it is more of the same (typing in the same block).
     this.lastUndoKey = null
+    this.undoSelection = null
     ed.recordUndoEntry = (description, { context, consolidatable } = {}) => {
       let key = null
       if (consolidatable) { try { key = JSON.stringify([description, context]) } catch (e) {} }
       // (a composition is one step: see onCompositionStart)
       if (!this.composeStep && (key === null || key !== this.lastUndoKey)) this.undoManager.stopCapturing()
       this.lastUndoKey = key
+      // (where the selection is before the change that follows at once)
+      try {
+        const before = this.selectionToRelative()
+        this.undoSelection = before
+        Promise.resolve().then(() => { if (this.undoSelection === before) this.undoSelection = null })
+      } catch (e) {}
     }
   }
 
@@ -1800,6 +1838,8 @@ export class TrixBinding {
     this.lastUndoKey = null
     this.release()
     if (this.composition.document !== this.lastDoc) this.flushLocal()
+    // (the selection before the step, for the step that takes this one back: see onStackAdded)
+    try { this.undoSelection = this.selectionToRelative() } catch (e) { this.undoSelection = null }
     try {
       fn()
     } catch (e) {
@@ -1813,6 +1853,7 @@ export class TrixBinding {
       // later undo and redo for one that is already under way: the buttons
       // are lit and do nothing. So forget it here.
       if (this.undoManager.currStackItem != null) this.undoManager.currStackItem = null
+      this.undoSelection = null
     }
     this.updateActions()
   }
