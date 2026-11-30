@@ -155,6 +155,10 @@ Attachments are shared like any other content, including their captions.
 - **Until the upload finishes**, other people see the attachment without its
   file. The upload finishing is not a step to undo, as in plain Trix: one
   undo takes the file out, and redo brings it back with its address.
+- **A handler that refuses attachments** (`event.attachment.remove()` in
+  `trix-attachment-add`, for a type or a size you do not take) also runs
+  for attachments that arrive from other people, and takes them out of the
+  shared document for everyone.
 - **`trix-attachment-remove` fires in everyone's editor** too, when anyone
   removes an attachment, and again when someone undoes putting it in. If
   your handler deletes the uploaded file from storage, an undo or redo by
