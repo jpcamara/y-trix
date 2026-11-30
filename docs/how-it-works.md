@@ -191,6 +191,13 @@ types of attachment attributes, shows an embed that is not an attachment as
 positions would no longer match Y). A failure while applying a remote change
 is logged and the editor is redrawn from Y.
 
+Formats an app adds to `Trix.config` are shared like the built-in ones, as
+long as every editor has them. An editor that does not (an older copy of
+the page during a deploy) does not show them and leaves them in the
+document: text formats stay through its edits, and a block keeps a format
+that editor does not know until that editor changes the block's own
+formats or splits it.
+
 The HTML in a content attachment is sanitized by Trix itself, which older
 releases did not do: Trix 2.0 runs script found there. That is why the peer
 dependency is Trix 2.1.15 or later, and the binding warns on anything older.
