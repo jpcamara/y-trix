@@ -136,6 +136,13 @@ handler that tidies what was typed, or adds something): run from
 `trix-change`, it runs in every open editor, and what it adds is added once
 by each. Do it for local changes only.
 
+Do not change the shared text, or apply updates to its document, inside a
+`beforeinput` or `input` listener that runs before Trix's own (a capturing
+one on the document, say). The browser is in the middle of typing a
+character then, and Trix, with or without this binding, puts it in the
+wrong place when the document is drawn again under it. Wait for the next
+task (`setTimeout(fn, 0)`).
+
 There is no server-side renderer in this package. The HTML comes from a
 browser. If you need the content on a server without one, you can read the
 plain text from the `Y.Text`; see

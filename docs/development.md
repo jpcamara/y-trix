@@ -97,6 +97,13 @@ lost. Without `hearSelection` every run of it loses some. The user in it
 also pastes (plain text, formats, blocks), cuts and, in Chromium, types
 through an input method.
 
+`tests/timed.spec.js` takes one thing the user does at a time (a letter,
+Enter in and after a list item, Backspace at the start of a block, bold,
+undo, the toolbar's buttons) with a change from someone else somewhere
+else in the document, handed over at an instant around it, and holds the
+whole outcome, formats, blocks and caret, to what it is when the change
+comes a moment later (`TIMED_ALL=1` for every event and instant).
+
 `tests/drag.spec.js` drags a word to another block with the real mouse
 while somebody else types around it, in it and where it is going, or
 deletes it, joins the blocks or deletes the block it is going to, at three
