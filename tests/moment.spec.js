@@ -130,6 +130,9 @@ for (const wild of [false, true]) {
           if (had > 0) {
             // (the clipboard is read and written a moment after the key: a key pressed sooner than a hand can press it comes before
             // the cut or the paste it should come after, in Trix alone too)
+            // (Emptied first: when the other person takes the selected text away in that instant, the cut takes
+            // nothing, and what was cut the time before would be pasted a second time.)
+            await page.evaluate(() => navigator.clipboard.writeText('')).catch(() => {})
             await page.keyboard.press(`${mod}+x`)
             await page.waitForTimeout(120)
             // (a cut that took nothing, the selection having gone meanwhile, leaves the clipboard with what was cut before: not to be pasted again)
