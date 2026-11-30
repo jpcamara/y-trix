@@ -29,8 +29,9 @@ const ACTIONS = [
   ['bold and then a letter', ['brave', 2, 0], [mod + '+b'], 'x'],
   ['a letter over a selection', ['brave', 1, 3], [], 'x'],
   ['Tab in a list item', ['two', 1, 0], [], 'Tab'],
-  ['undo', ['brave', 2, 0], ['a', 'b'], mod + '+z'],
-  ['redo', ['brave', 2, 0], ['a', 'b', mod + '+z'], mod + '+Shift+z'],
+  // (one letter: two typed far enough apart, on a busy machine, are two steps)
+  ['undo', ['brave', 2, 0], ['a'], mod + '+z'],
+  ['redo', ['brave', 2, 0], ['a', mod + '+z'], mod + '+Shift+z'],
   ['an arrow key', ['brave', 2, 0], [], 'ArrowRight'],
   ['Shift and an arrow key', ['brave', 2, 0], ['Shift+ArrowRight'], 'Shift+ArrowRight'],
   ['Backspace over a selection', ['brave', 1, 3], [], 'Backspace'],
@@ -42,7 +43,10 @@ const ACTIONS = [
   ['the code button', ['brave', 1, 0], [], 'button:code']
 ]
 const all = !!process.env.TIMED_ALL
-const REMOTES = all ? ['start', 'end', 'bold first', 'heading last', 'line start', 'delete hello', 'item in'] : ['start', 'heading last']
+// (the last three are in the line the user is in for some of the actions: a
+// line that is split, joined to the one before, nested or made something
+// else under what someone is typing into it)
+const REMOTES = all ? ['start', 'end', 'bold first', 'heading last', 'line start', 'delete hello', 'item in', 'in two', 'in quote', 'in world'] : ['start', 'heading last', 'in two']
 const KEY_MOMENTS = all
   ? ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange'].flatMap((e) => ['task', 'frame'].map((p) => [e, p])).concat([['keydown', 'now'], ['keydown', 'microtask'], ['keyup', 'now'], ['keyup', 'microtask']])
   : [['keydown', 'task'], ['input', 'task'], ['input', 'frame'], ['keyup', 'task']]
@@ -60,6 +64,8 @@ for (const [name, where, before, last] of ACTIONS) {
     const moments = [['late', 'late']].concat(last.startsWith('button:') ? BUTTON_MOMENTS : KEY_MOMENTS)
     const wrong = []
     for (const remote of REMOTES) {
+      // (the selection that is deleted takes in what the change is found by)
+      if (name === 'Backspace over a selection across blocks' && (remote === 'in two' || remote === 'in world')) continue
       const results = {}
       for (const [event, phase] of moments) {
         await page.evaluate(async ({ HTML, where, remote, event, phase }) => {
@@ -94,6 +100,9 @@ for (const [name, where, before, last] of ACTIONS) {
               if (remote === 'line start') y.insert(0, 'RR\n', { blockBreak: true })
               if (remote === 'delete hello') y.delete(u.indexOf('Hello'), 6)
               if (remote === 'item in') y.insert(u.indexOf('three'), 'RR')
+              if (remote === 'in two') y.insert(u.indexOf('two') + 2, 'RR')
+              if (remote === 'in quote') y.insert(u.indexOf('text') + 2, 'RR')
+              if (remote === 'in world') y.insert(u.indexOf('world') + 3, 'RR')
             }, 'a peer')
             window.ytDemo.syncAll()
           }
