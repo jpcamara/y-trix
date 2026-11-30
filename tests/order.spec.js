@@ -1,0 +1,113 @@
+// Things a user does one after another, picked at random (letters, Enter,
+// Backspace, moving and selecting with the keys, formats, the toolbar's
+// buttons), and one change from someone else in a far part of the
+// document, handed over at a random instant in the middle of them (see
+// tests/timed.spec.js). The two do not touch, so the document and the
+// caret have to end up as they do when the change comes after everything:
+// each run is done three times, with the change last, with it in the
+// middle, and with it last again, and a run whose first and third differ
+// (Trix does not always make the same of the same keys) is left out.
+// ORDER_SEEDS=1,2,3 ORDER_ROUNDS=8 pick the runs.
+//
+// Left out: undo and redo (Trix alone ends its undo steps now here, now
+// there, for the same keys), the up and down arrows (the column the
+// binding keeps for them after a change can be a letter off: see
+// docs/how-it-works.md), and Tab, which outside a list leaves the editor.
+import { test, expect } from '@playwright/test'
+import { open, docJSON, consistent, rendered } from './helpers.js'
+const mac = process.platform === 'darwin'
+const mod = mac ? 'Meta' : 'Control'
+const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><h1>GUARD</h1><div>remote zone text</div>'
+const STARTS = [['Alpha', 2], ['beta', 0], ['gamma', 5], ['delta', 5], ['one', 0], ['one', 3], ['two', 1], ['quote', 0], ['quote', 3], ['text', 4], ['middle', 0], ['line', 2]]
+const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel']
+const REMOTES = ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
+const EVENTS = ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange', 'mousedown', 'click']
+for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
+  test(`trix: a change from someone else in the middle of what a user does, far from it, leaves the same as one that comes after (seed ${seed0})`, async ({ page }) => {
+    test.setTimeout(600000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)))
+    await open(page)
+    await docJSON(page, 0)
+    let seed = seed0 * 7919 + 1
+    const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
+    const wrong = []
+    for (let round = 0; round < Number(process.env.ORDER_ROUNDS || 8); round++) {
+      const start = STARTS[rand(STARTS.length)]
+      const steps = Array.from({ length: 2 + rand(5) }, () => KEYS[rand(KEYS.length)])
+      const remote = REMOTES[rand(REMOTES.length)]
+      const at = rand(steps.length)
+      const event = EVENTS[rand(EVENTS.length)]
+      const phase = ['task', 'frame'][rand(2)]
+      const results = []
+      for (const timed of [false, true, false]) {
+        await page.evaluate(async ({ HTML, start, remote }) => {
+          const [a, b] = window.ytDemo.peers
+          a.element.focus()
+          a.editor.loadHTML(HTML)
+          window.ytDemo.syncAll()
+          await new Promise((resolve) => setTimeout(resolve, 30))
+          const at = a.editor.getDocument().toString().indexOf(start[0]) + start[1]
+          const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+          for (let tries = 0; tries < 10; tries++) { a.editor.setSelectedRange([at, at]); await frame(); const r = a.editor.getSelectedRange(); if (r[0] === at && r[1] === at) break }
+          await new Promise((resolve) => setTimeout(resolve, 60))
+          a.binding.undoManager.clear(); b.binding.undoManager.clear()
+          window.injected = false
+          window.inject = () => {
+            if (window.injected) return
+            window.injected = true
+            const y = b.doc.getText('trix'); const u = y.toDelta().map((op) => typeof op.insert === 'string' ? op.insert : '￼').join('')
+            const z = u.indexOf('remote zone text')
+            if (z < 0) return
+            b.doc.transact(() => {
+              if (remote === 'insert') y.insert(z + 9, 'RR')
+              if (remote === 'bold') y.format(z, 6, { bold: true })
+              if (remote === 'heading') y.format(z + 16, 1, { block: ['heading1'] })
+              if (remote === 'quote') y.format(z + 16, 1, { block: ['quote'] })
+              if (remote === 'append') y.insert(z + 17, 'appended\n', { blockBreak: true })
+              if (remote === 'delete') y.delete(z + 7, 5)
+            }, 'a peer')
+            window.ytDemo.syncAll()
+          }
+          window.arm = (event, phase) => {
+            const heard = () => {
+              document.removeEventListener(event, heard, true)
+              if (phase === 'task') setTimeout(window.inject, 0)
+              if (phase === 'frame') requestAnimationFrame(window.inject)
+            }
+            document.addEventListener(event, heard, true)
+          }
+        }, { HTML, start, remote })
+        for (let k = 0; k < steps.length; k++) {
+          if (timed && k === at) await page.evaluate(({ event, phase }) => window.arm(event, phase), { event, phase })
+          const key = steps[k]
+          if (key.startsWith('button:')) await page.locator(`trix-toolbar [data-trix-attribute=${key.slice(7)}], trix-toolbar [data-trix-action=${key.slice(7)}]`).first().click({ timeout: 1000 }).catch(() => {}) // (a button that is switched off is not pressed)
+          else await page.keyboard.press(key)
+          await page.waitForTimeout(50)
+          if (timed && k === at) { await page.waitForTimeout(40); await page.evaluate(() => window.inject()) }
+        }
+        await page.waitForTimeout(80)
+        await page.evaluate(() => window.inject())
+        await page.waitForTimeout(60)
+        await page.keyboard.type('Z')
+        await page.evaluate(() => window.ytDemo.syncAll())
+        await page.waitForTimeout(60)
+        const docs = [await docJSON(page, 0), await docJSON(page, 1)]
+        const sel = await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()))
+        const what = `seed ${seed0} round ${round} from ${start.join('+')}: ${steps.map((s, k) => k === at ? `[${s} <- ${remote}, ${phase} after ${event}]` : s).join(', ')}`
+        if (docs[0] !== docs[1]) wrong.push(what + ': the two editors differ' + (timed ? '' : ' (late)'))
+        if ((await consistent(page)).includes(false)) wrong.push(what + ': an editor does not show what is in Y' + (timed ? '' : ' (late)'))
+        if ((await rendered(page)).includes(false)) wrong.push(what + ': an editor has not drawn its document' + (timed ? '' : ' (late)'))
+        results.push(docs[0] + ' ' + sel)
+        if (results.length === 3 && results[0] !== results[2]) continue
+        if (results.length === 3 && results[0] !== results[1]) {
+          let k = 0
+          while (k < results[0].length && results[0][k] === results[1][k]) k++
+          wrong.push(`${what}\n   got  ${results[1].slice(Math.max(0, k - 80), k + 120)} | ${results[1].slice(-12)}\n   late ${results[0].slice(Math.max(0, k - 80), k + 120)} | ${results[0].slice(-12)}`)
+        }
+      }
+    }
+    expect(wrong).toEqual([])
+    expect(errors).toEqual([])
+  })
+}

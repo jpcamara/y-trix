@@ -104,6 +104,15 @@ else in the document, handed over at an instant around it, and holds the
 whole outcome, formats, blocks and caret, to what it is when the change
 comes a moment later (`TIMED_ALL=1` for every event and instant).
 
+`tests/order.spec.js` does the same at random: a few things a user does
+one after another, and one change from someone else in a far part of the
+document at a random instant in the middle (`ORDER_SEEDS=1,2,3
+ORDER_ROUNDS=8`). Each run is made with the change last, in the middle
+and last again, and counts only when the first and third agree. It found
+a selection made forwards with the keys growing at its start after
+someone else's change, where the next Shift and left arrow should have
+made it shorter.
+
 `tests/drag.spec.js` drags a word to another block with the real mouse
 while somebody else types around it, in it and where it is going, or
 deletes it, joins the blocks or deletes the block it is going to, at three

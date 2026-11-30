@@ -523,6 +523,28 @@ test('trix: a selection made backwards with Shift and the arrow keys goes on bac
   expect(await text(page, 1)).toContain('QQHello Xd. Edit')
 })
 
+// A selection made forwards with the keys has a direction as well: the
+// next Shift and left arrow gives up its last letter. Put back as a bare
+// range it had none, and on a Mac that key then took in a letter before
+// the selection (Chromium and Safari), and what was typed next replaced it.
+for (const how of ['forwards', 'backwards']) {
+  test(`trix: a selection made ${how} with Shift and the arrow keys gets shorter by the other arrow after someone else's change`, async ({ page }) => {
+    await open(page)
+    await caret(page, 0, how === 'forwards' ? 7 : 10)
+    for (let k = 0; k < 3; k++) await page.keyboard.press(how === 'forwards' ? 'Shift+ArrowRight' : 'Shift+ArrowLeft')
+    const selected = () => page.evaluate(() => window.getSelection().toString())
+    expect(await selected()).toBe('orl')
+    await page.evaluate(() => window.ytDemo.peers[1].doc.getText('trix').insert(0, 'QQ'))
+    await expect.poll(() => text(page, 0)).toContain('QQHello')
+    expect(await selected()).toBe('orl')
+    await page.keyboard.press(how === 'forwards' ? 'Shift+ArrowLeft' : 'Shift+ArrowRight')
+    expect(await selected()).toBe(how === 'forwards' ? 'or' : 'rl')
+    await page.keyboard.type('X')
+    await converge(page)
+    expect(await text(page, 1)).toContain(how === 'forwards' ? 'QQHello wXld. Edit' : 'QQHello woXd. Edit')
+  })
+}
+
 for (const boxed of [false, true]) {
   test(`trix: what a reader far down a long document is looking at stays in place when someone adds lines above (${boxed ? 'the editor scrolls' : 'the page scrolls'})`, async ({ page }) => {
     await open(page)

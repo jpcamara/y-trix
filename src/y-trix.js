@@ -515,6 +515,16 @@ export class TrixBinding {
     // binding remembers the column too, and after such a change puts the
     // caret, once the browser has moved it a line, at that column of the
     // line.
+    // Whether the selection was last moved with Shift and the keys, which
+    // gives it a direction (see setDocumentRemote). One made with the mouse
+    // has none on a Mac.
+    this.keySelected = false
+    this.onDirectionKey = (event) => {
+      if (event.type !== 'keydown') { this.keySelected = false; return }
+      if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
+      this.keySelected = event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)
+    }
+    element.addEventListener('keydown', this.onDirectionKey, true)
     this.goal = null
     this.onGoalKey = (event) => {
       // (a modifier going down on its way to the next arrow is not another key)
@@ -550,6 +560,8 @@ export class TrixBinding {
     // (and if the button came up where no mouseup says so: a menu opening, the next move without it, or the window losing the focus)
     for (const type of ['mouseup', 'dragend', 'drop', 'blur']) this.win.addEventListener(type, this.onMouseUp, true)
     this.win.addEventListener('contextmenu', this.onContextMenu, true)
+    // (a click anywhere, a button of the toolbar too: Trix draws the selection again for what the button does, as a range without a direction)
+    this.win.addEventListener('mousedown', this.onDirectionKey, true)
     for (const type of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'beforeinput']) this.win.addEventListener(type, this.onMenuEnd, true)
     this.win.addEventListener('mousemove', this.onMouseMove, true)
 
@@ -1562,6 +1574,8 @@ export class TrixBinding {
         backwards = !order.collapsed
       }
     } catch (e) {}
+    // (made with Shift and the keys, and not backwards: see below)
+    const forwards = focused && !backwards && this.keySelected && domSel.rangeCount > 0 && !domSel.isCollapsed
     // An end of the selection at the very start of a block's element,
     // before the comment Trix marks a block with (Shift and End, or Shift
     // and the down arrow, leave it there): the page has the break before
@@ -1585,6 +1599,16 @@ export class TrixBinding {
     try {
       const own = overBreak ? this.composition.getSelectedRange() : null
       caretWas = !!own && own[0] === own[1]
+    } catch (e) {}
+    // (The same in an empty line whose own break is what is selected, Shift
+    // and the left arrow having gone back over it from the line below: the
+    // page has only the line's placeholder selected, and what is typed goes
+    // into the line. Put back as Trix's range, from this line into the
+    // next, typing joined the two.)
+    let emptyLine = false
+    try {
+      const node = domSel.anchorNode
+      emptyLine = focused && domSel.rangeCount > 0 && !domSel.isCollapsed && node === domSel.focusNode && node.nodeType === 1 && node !== this.element && this.element.contains(node) && node.textContent === '' && !node.querySelector('[data-trix-attachment]')
     } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
@@ -1620,6 +1644,7 @@ export class TrixBinding {
       const end = Math.min(frozen[1], document.getLength())
       try { if (end > frozen[0]) document = document.addAttributeAtRange(FROZEN, true, [frozen[0], end]) } catch (e) {}
     }
+    const spaces = focused ? this.spacesAtBreaks() : null
     if (this.goal !== null) this.goal.broken = true
     this.applyingRemote = true
     // (noted first: Trix can render, and run its filters, inside setDocument)
@@ -1670,13 +1695,20 @@ export class TrixBinding {
     // only if its own input code asked. Undo from the keyboard lands here
     // inside such an event, so render now, as Trix's own undo does.
     if (this.controller.handlingInput) this.controller.render()
-    if (focused) this.keepSpacesBeforeBreaks()
+    if (focused) this.keepSpacesBeforeBreaks(spaces)
     if (focused && sel) {
-      try { this.editor.setSelectedRange(overBreak && caretWas && sel[1] === sel[0] + 1 ? [sel[0], sel[0]] : sel) } catch (e) {}
+      try { this.editor.setSelectedRange(((overBreak && caretWas) || emptyLine) && sel[1] === sel[0] + 1 ? [sel[0], sel[0]] : sel) } catch (e) {}
       try {
         if (backwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
           const range = domSel.getRangeAt(0)
           domSel.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset)
+        } else if (forwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+          // (A selection made forwards with Shift and the keys has a
+          // direction too. As the bare range Trix sets it has none, and on
+          // a Mac the next Shift and left arrow then took in a letter before
+          // the selection, where it should have given up the last one.)
+          const range = domSel.getRangeAt(0)
+          domSel.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
         }
       } catch (e) {}
       if (overBreak) this.placeOverBreak(domSel, overBreak)
@@ -1884,24 +1916,42 @@ export class TrixBinding {
    * a space is made non-breaking in the page again. (The document is not
    * touched: both read as a space.)
    */
-  keepSpacesBeforeBreaks () {
+  /** For each line break in the page, whether the space before it and the one after it (if there is one) is a non-breaking one. */
+  spacesAtBreaks () {
+    try {
+      return Array.from(this.element.querySelectorAll('br')).map((br) => {
+        const before = br.previousSibling
+        const after = br.nextSibling
+        return [!!before && before.nodeType === 3 && before.data.endsWith('\u00a0'), !!after && after.nodeType === 3 && after.data.startsWith('\u00a0')]
+      })
+    } catch (e) { return null }
+  }
+
+  keepSpacesBeforeBreaks (were) {
     try {
       const input = this.controller.inputController
       const observer = input && input.mutationObserver && input.mutationObserver.observer
       let changed = false
-      for (const br of this.element.querySelectorAll('br')) {
+      const breaks = Array.from(this.element.querySelectorAll('br'))
+      // (Only where the page had one before: a space that was there when
+      // the break was put in after it is a plain one, and the end of the
+      // line, for the key that goes there, is before it. With the breaks
+      // not the ones that were there, the change having added or removed
+      // some, every such space is taken to have been one.)
+      const known = Array.isArray(were) && were.length === breaks.length
+      breaks.forEach((br, k) => {
         const before = br.previousSibling
-        if (before && before.nodeType === 3 && before.data.endsWith(' ')) {
+        if (before && before.nodeType === 3 && before.data.endsWith(' ') && (!known || were[k][0])) {
           before.data = before.data.slice(0, -1) + '\u00a0'
           changed = true
         }
         // (and one at the start of the line after it, the same way)
         const after = br.nextSibling
-        if (after && after.nodeType === 3 && after.data.startsWith(' ')) {
+        if (after && after.nodeType === 3 && after.data.startsWith(' ') && (!known || were[k][1])) {
           after.data = '\u00a0' + after.data.slice(1)
           changed = true
         }
-      }
+      })
       // (Trix is not to take this for something typed)
       if (changed && observer && observer.takeRecords) observer.takeRecords()
     } catch (e) {}
@@ -1914,6 +1964,13 @@ export class TrixBinding {
    */
   pendingAttributes () {
     try {
+      // (Trix has changed its document and is about to move the caret, and
+      // it takes the formats from the text at the new place then: a format
+      // that was switched on and is gone with a Delete was put back after
+      // someone else's change that came before the frame, and what was
+      // typed next had it.)
+      const asked = this.controller.requestedLocationRange
+      if (asked && this.controller.compositionRevisionWhenLocationRangeRequested === this.composition.revision) return null
       const range = this.composition.getSelectedRange()
       if (!range || range[0] !== range[1]) return null
       const now = this.composition.currentAttributes || {}
@@ -2221,6 +2278,8 @@ export class TrixBinding {
     this.win.removeEventListener('mousemove', this.onMouseMove, true)
     for (const type of ['mouseup', 'dragend', 'drop', 'blur']) this.win.removeEventListener(type, this.onMouseUp, true)
     this.win.removeEventListener('contextmenu', this.onContextMenu, true)
+    this.element.removeEventListener('keydown', this.onDirectionKey, true)
+    this.win.removeEventListener('mousedown', this.onDirectionKey, true)
     for (const type of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'beforeinput']) this.win.removeEventListener(type, this.onMenuEnd, true)
     clearTimeout(this.menuTimer)
     this.element.removeEventListener('compositionstart', this.onCompositionStart)
