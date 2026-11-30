@@ -526,10 +526,21 @@ export class TrixBinding {
       if (here === null) { this.goal = null; return }
       if (this.goal === null) this.goal = { x: here.left, broken: false }
       const goal = this.goal
+      // (The browser's column is gone after a change that came before this
+      // key. One that comes after it, before the timer below, finds the
+      // caret where the browser has put it with its own column.)
+      const lost = goal.broken
       // (after the browser has moved the caret)
       setTimeout(() => {
-        if (this.goal !== goal || !goal.broken || this.destroyed || !this.isFocused()) return
-        try { this.keepColumn(goal.x) } catch (e) {}
+        if (this.goal !== goal || this.destroyed || !this.isFocused()) return
+        // (The editor moved the caret for this key itself, as into and out
+        // of a table: the browser's column is where it put it, from here on.)
+        if (event.defaultPrevented) {
+          try { const now = this.caretRect(); if (now !== null) goal.x = now.left } catch (e) {}
+          return
+        }
+        if (!lost) return
+        try { this.keepColumn(goal.x, here) } catch (e) {}
       }, 0)
     }
     this.onGoalEnd = () => { this.goal = null }
@@ -705,9 +716,14 @@ export class TrixBinding {
   }
 
   /** Puts the caret (or the moving end of the selection) at `x` across in the line it is in, if it is not there (see onGoalKey). */
-  keepColumn (x) {
+  keepColumn (x, before) {
     const now = this.caretRect()
-    if (now === null || Math.abs(now.left - x) < 2) return
+    if (now === null) return
+    // (The browser has not gone to another line: in the first line and the
+    // last it goes to the line's start or its end, and that is where the
+    // caret belongs.)
+    if (before && Math.abs(now.top - before.top) < 2 && Math.abs(now.bottom - before.bottom) < 2) return
+    if (Math.abs(now.left - x) < 2) return
     const doc = this.element.ownerDocument
     const y = now.top + now.height / 2
     let node = null
@@ -731,6 +747,8 @@ export class TrixBinding {
     // (only within the line the browser went to)
     const there = range.getClientRects()[0]
     if (there && (there.bottom <= now.top || there.top >= now.bottom)) return
+    // (and only to a place nearer the column than the one the browser chose)
+    if (there && Math.abs(there.left - x) >= Math.abs(now.left - x)) return
     const selection = doc.defaultView.getSelection()
     if (selection.focusNode === node && selection.focusOffset === offset) return
     if (selection.isCollapsed) selection.setBaseAndExtent(node, offset, node, offset)

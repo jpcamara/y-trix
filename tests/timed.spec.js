@@ -51,7 +51,15 @@ const ACTIONS = [
   ['Delete before an attachment', ['pic', 4, 0], [], 'Delete', 'attachment'],
   ['Enter after an attachment', ['pic', 5, 0], [], 'Enter', 'attachment'],
   ['an arrow key over an attachment', ['pic', 4, 0], [], 'ArrowRight', 'attachment'],
-  ['a letter over a selected attachment', ['pic', 4, 0], ['Shift+ArrowRight'], 'x', 'attachment']
+  ['a letter over a selected attachment', ['pic', 4, 0], ['Shift+ArrowRight'], 'x', 'attachment'],
+  // (The arrow again after the change, the number of times at the end. In
+  // the first line the up arrow goes to the line's start and in the last
+  // the down arrow to its end: the column the binding keeps for the arrows
+  // is not gone back to there.)
+  ['the up arrow from a list item to the first line and on', ['two', 2, 0], [], 'ArrowUp', '', 3],
+  ['the down arrow from a list item to the last line and on', ['three', 2, 0], [], 'ArrowDown', '', 3],
+  ['the up arrow in the first line', ['brave', 2, 0], [], 'ArrowUp', '', 1],
+  ['the down arrow past an attachment', ['world', 2, 0], [], 'ArrowDown', 'attachment', 2]
 ]
 const all = !!process.env.TIMED_ALL
 // (the last three are in the line the user is in for some of the actions: a
@@ -65,7 +73,7 @@ const BUTTON_MOMENTS = all
   ? ['mousedown', 'mouseup', 'click'].flatMap((e) => ['now', 'microtask', 'task', 'frame'].map((p) => [e, p]))
   : [['mousedown', 'task'], ['click', 'task'], ['click', 'frame']]
 
-for (const [name, where, before, last, attachment] of ACTIONS) {
+for (const [name, where, before, last, attachment, more] of ACTIONS) {
   test(`trix: ${name}, and a change from someone else at an instant around it, ends as it does when the change comes later`, async ({ page }) => {
     test.setTimeout(all ? 600000 : 120000)
     const errors = []
@@ -140,6 +148,7 @@ for (const [name, where, before, last, attachment] of ACTIONS) {
         if (last.startsWith('button:')) await page.locator(`trix-toolbar [data-trix-attribute=${last.slice(7)}]`).first().click()
         else await page.keyboard.press(last)
         await page.waitForTimeout(120)
+        for (let k = 0; k < (more || 0); k++) { await page.keyboard.press(last); await page.waitForTimeout(60) }
         await page.evaluate(() => window.inject())
         await page.waitForTimeout(60)
         // (a letter where the caret has ended up)
