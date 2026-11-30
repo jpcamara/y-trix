@@ -308,3 +308,47 @@ test('trix: while the mouse button is down, the caret of someone who goes on typ
   await expect.poll(async () => (await seen()).shown).toBe('Hello world. WWWWWWWWEdi')
   await expect.poll(async () => (await seen()).off).toBeLessThan(3)
 })
+
+// The up and down arrows keep to the column the user set out in, through a
+// short line, and through someone else's change on the way.
+for (const where of ['nowhere', 'in another block', 'in the first line', 'in the short line']) {
+  test(`trix: the down and up arrows keep their column through a short line when someone else types ${where}`, async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => { const { editor, element } = window.ytDemo.peers[0]; element.focus(); editor.loadHTML('<div>The first line is a long one here</div><div>short</div><div>The third line is a long one too</div><div>last block</div>') })
+    await converge(page)
+    await page.waitForTimeout(200)
+    const p = await page.evaluate(() => { const r = window.ytDemo.peers[0].editor.getClientRectAtPosition(20); return { x: r.left, y: r.top + r.height / 2 } })
+    await page.mouse.click(p.x, p.y)
+    await page.waitForTimeout(300)
+    // what is before the caret in its line
+    const before = () => page.evaluate(() => { const ed = window.ytDemo.peers[0].editor; const r = ed.getSelectedRange(); const s = ed.getDocument().toString(); return s.slice(s.lastIndexOf('\n', r[0] - 1) + 1, r[0]).replace(/R/g, '') })
+    const theyType = () => page.evaluate((where) => {
+      if (where === 'nowhere') return
+      const q = window.ytDemo.peers[1]
+      const t = q.doc.getText('trix')
+      const u = t.toString()
+      q.doc.transact(() => t.insert(where === 'in another block' ? u.indexOf('last') : where === 'in the first line' ? 0 : u.indexOf('short'), 'R'), 'a peer')
+      window.ytDemo.syncAll()
+    }, where)
+    expect(await before()).toBe('The first line is a ')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(before).toBe('short')
+    await theyType()
+    await page.waitForTimeout(250)
+    await page.keyboard.press('ArrowDown')
+    // (the letters are not all as wide as each other: a letter either way is the same column)
+    await expect.poll(async () => (await before()).length).toBeGreaterThan(15)
+    expect((await before()).length).toBeLessThan(23)
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(before).toBe('short')
+    await theyType()
+    await page.waitForTimeout(250)
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(async () => (await before()).length).toBeGreaterThan(15)
+    expect((await before()).length).toBeLessThan(23)
+    expect(await before()).toMatch(/^The first line is/)
+    // and a key typed goes where the caret is shown
+    await page.keyboard.type('Z')
+    expect(await converge(page)).toMatch(/^R?R?The first line is.?.?.?Z/)
+  })
+}

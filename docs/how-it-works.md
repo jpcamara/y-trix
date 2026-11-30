@@ -105,6 +105,17 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   Trix asks where to put something (`composition.getLocationRange`), for
   as long as the editor is without the keyboard and Trix has noted no
   selection of its own since.
+- The up and down arrows: the browser remembers the column the caret set
+  out in and returns to it after a short line, and forgets it when a
+  script sets the selection, which every render by Trix does. After
+  someone else's change the caret came down from a short line at that
+  line's end (Chromium and Safari). The binding remembers the column for
+  as long as the user goes on pressing the two keys, and after a remote
+  change it moves the caret, once the browser has taken it a line up or
+  down, to that column of the line.
+- Undo and redo put the caret where Trix alone does: an undo where the
+  selection was before the step (which Trix tells of just before it
+  changes anything), a redo behind what it brought back.
 - The reader's place: Trix makes all its nodes anew at every render, so
   the browser does not keep what is on screen where it is, and lines that
   someone adds above pushed what the user was reading or typing down the

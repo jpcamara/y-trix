@@ -461,6 +461,32 @@ export class TrixBinding {
     }
     for (const type of ['input', 'keyup', 'mouseup', 'focusin']) element.ownerDocument.addEventListener(type, this.onFieldEvent, true)
     element.addEventListener('mousedown', this.onMouseDown)
+    // The up and down arrows keep to a column: the browser remembers how
+    // far across the caret was when the user set out, and goes back to it
+    // after a short line. It forgets when the selection is set by a script,
+    // which a render by Trix does, so after someone else's change (anywhere
+    // in the document) the caret came down from a short line at that
+    // line's end and not in its old column (Chromium and Safari). The
+    // binding remembers the column too, and after such a change puts the
+    // caret, once the browser has moved it a line, at that column of the
+    // line.
+    this.goal = null
+    this.onGoalKey = (event) => {
+      const vertical = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+      if (!vertical || this.composing || this.destroyed) { this.goal = null; return }
+      const here = this.caretRect()
+      if (here === null) { this.goal = null; return }
+      if (this.goal === null) this.goal = { x: here.left, broken: false }
+      const goal = this.goal
+      // (after the browser has moved the caret)
+      setTimeout(() => {
+        if (this.goal !== goal || !goal.broken || this.destroyed || !this.isFocused()) return
+        try { this.keepColumn(goal.x) } catch (e) {}
+      }, 0)
+    }
+    this.onGoalEnd = () => { this.goal = null }
+    element.addEventListener('keydown', this.onGoalKey, true)
+    for (const type of ['mousedown', 'beforeinput', 'blur']) element.addEventListener(type, this.onGoalEnd, true)
     this.win = element.ownerDocument.defaultView
     // (and if the button came up where no mouseup says so: a menu opening, the next move without it, or the window losing the focus)
     for (const type of ['mouseup', 'dragend', 'drop', 'blur', 'contextmenu']) this.win.addEventListener(type, this.onMouseUp, true)
@@ -606,6 +632,49 @@ export class TrixBinding {
       const last = Math.max(0, document.getLength() - 1)
       return document.locationRangeFromRange([Math.min(this.awayRange[0], last), Math.min(this.awayRange[1], last)])
     } catch (e) { return null }
+  }
+
+  /** Where the caret is drawn, or null when something is selected or the caret is not in the editor. */
+  caretRect () {
+    const selection = this.element.ownerDocument.defaultView.getSelection()
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed || !this.element.contains(selection.anchorNode)) return null
+    const range = selection.getRangeAt(0)
+    let rect = range.getClientRects()[0]
+    if (!rect) {
+      // (an empty line: the caret is in an element, before a line break)
+      const node = range.startContainer.nodeType === 1 ? range.startContainer.childNodes[range.startOffset] || range.startContainer : range.startContainer.parentNode
+      rect = node && node.nodeType === 1 ? node.getBoundingClientRect() : null
+    }
+    return rect && (rect.height > 0 || rect.width > 0) ? rect : null
+  }
+
+  /** Puts the caret at `x` across in the line it is in, if it is not there (see onGoalKey). */
+  keepColumn (x) {
+    const now = this.caretRect()
+    if (now === null || Math.abs(now.left - x) < 2) return
+    const doc = this.element.ownerDocument
+    const y = now.top + now.height / 2
+    let node = null
+    let offset = 0
+    if (typeof doc.caretPositionFromPoint === 'function') {
+      const at = doc.caretPositionFromPoint(x, y)
+      if (at) { node = at.offsetNode; offset = at.offset }
+    } else if (typeof doc.caretRangeFromPoint === 'function') {
+      const at = doc.caretRangeFromPoint(x, y)
+      if (at) { node = at.startContainer; offset = at.startOffset }
+    }
+    if (node === null || !this.element.contains(node)) return
+    const range = doc.createRange()
+    range.setStart(node, offset)
+    range.collapse(true)
+    // (only within the line the browser went to)
+    const there = range.getClientRects()[0]
+    if (there && (there.bottom <= now.top || there.top >= now.bottom)) return
+    const location = this.controller.selectionManager.createLocationRangeFromDOMRange(range)
+    if (!location) return
+    const to = this.composition.document.rangeFromLocationRange(location)
+    const was = this.composition.getSelectedRange()
+    if (to && was && to[0] !== was[0]) this.editor.setSelectedRange([to[0], to[0]])
   }
 
   safeSelectedRange () {
@@ -1454,6 +1523,7 @@ export class TrixBinding {
       const end = Math.min(frozen[1], document.getLength())
       try { if (end > frozen[0]) document = document.addAttributeAtRange(FROZEN, true, [frozen[0], end]) } catch (e) {}
     }
+    if (this.goal !== null) this.goal.broken = true
     this.applyingRemote = true
     // (noted first: Trix can render, and run its filters, inside setDocument)
     this.remoteDoc = document
@@ -2020,6 +2090,8 @@ export class TrixBinding {
     if (this.verifyTimer) clearTimeout(this.verifyTimer)
     for (const type of ['input', 'keyup', 'mouseup', 'focusin']) this.element.ownerDocument.removeEventListener(type, this.onFieldEvent, true)
     this.element.removeEventListener('mousedown', this.onMouseDown)
+    this.element.removeEventListener('keydown', this.onGoalKey, true)
+    for (const type of ['mousedown', 'beforeinput', 'blur']) this.element.removeEventListener(type, this.onGoalEnd, true)
     this.win.removeEventListener('mousemove', this.onMouseMove, true)
     for (const type of ['mouseup', 'dragend', 'drop', 'blur', 'contextmenu']) this.win.removeEventListener(type, this.onMouseUp, true)
     this.element.removeEventListener('compositionstart', this.onCompositionStart)
