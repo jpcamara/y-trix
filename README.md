@@ -120,6 +120,17 @@ Trix keeps its hidden form input up to date as usual, including after other
 people's changes. So a normal form submit still sends the current HTML, and
 Action Text needs no changes: whoever saves, saves what everyone sees.
 
+`trix-change` fires in every open editor for every change, whoever made it.
+If you save on it, every open editor saves each time anyone types. To save
+only from the editor of the person who made the change, listen to the
+shared text instead:
+
+```js
+ytext.observe((event, transaction) => {
+  if (transaction.local) save() // this person's edits, undo and redo
+})
+```
+
 There is no server-side renderer in this package. The HTML comes from a
 browser. If you need the content on a server without one, you can read the
 plain text from the `Y.Text`; see

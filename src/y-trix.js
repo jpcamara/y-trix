@@ -867,7 +867,11 @@ export class TrixBinding {
       : this.shadow.getText(Y.findRootTypeKey(this.ytext))
     this.onDocUpdate = (update) => { if (!this.held) Y.applyUpdate(this.shadow, update, 'sync') }
     this.doc.on('update', this.onDocUpdate)
-    this.shadow.on('update', (update, origin) => { if (origin === this) Y.applyUpdate(this.doc, update, this) })
+    // (inside a transaction of this document's own, so that it counts as a
+    // local change there like everything else the user does: an app that
+    // saves on `transaction.local` took what was typed through an input
+    // method for someone else's)
+    this.shadow.on('update', (update, origin) => { if (origin === this) this.doc.transact((tr) => { Y.applyUpdate(this.doc, update, this); tr.local = true }, this) })
   }
 
   hold () {

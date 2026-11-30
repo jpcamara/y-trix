@@ -3,7 +3,7 @@
 // correction in), and a tab left in the background, where no frame is drawn
 // until the user comes back.
 import { test, expect } from '@playwright/test'
-import { open, docJSON, text, consistent, rendered, caret } from './helpers.js'
+import { open, docJSON, text, consistent, rendered, caret, converge } from './helpers.js'
 
 const replace = (page, word, by) => page.evaluate(({ word, by }) => {
   const { element } = window.ytDemo.peers[0]
@@ -71,4 +71,24 @@ test('trix: changes that arrive in a tab in the background, where no frame is dr
   expect(await docJSON(page, 1)).toBe(await docJSON(page, 0))
   expect(await consistent(page)).toEqual([true, true])
   expect(await rendered(page)).toEqual([true, true])
+})
+
+test('trix: what the user does is a local change of the shared document, typed through an input method too', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => { window.seen = []; window.ytDemo.peers[0].doc.getText('trix').observe((e, tr) => window.seen.push(tr.local ? 'local' : 'remote')) })
+  const seen = async () => { await page.waitForTimeout(200); return page.evaluate(() => Array.from(new Set(window.seen.splice(0))).join()) }
+  await caret(page, 0, 3)
+  await page.keyboard.type('a')
+  expect(await seen()).toBe('local')
+  await page.evaluate(() => { const p = window.ytDemo.peers[1]; p.doc.transact(() => p.doc.getText('trix').insert(0, 'R'), 'a peer') })
+  expect(await seen()).toBe('remote')
+  await page.evaluate(() => window.ytDemo.peers[0].editor.undo())
+  expect(await seen()).toBe('local')
+  // (while a word is being composed the editor writes to a copy of the document, and from there to the document)
+  await page.locator('trix-editor').first().dispatchEvent('compositionstart')
+  await page.keyboard.type('b')
+  expect(await page.evaluate(() => window.ytDemo.peers[0].binding.held)).toBe(true)
+  expect(await seen()).toBe('local')
+  await page.locator('trix-editor').first().dispatchEvent('compositionend')
+  await converge(page)
 })
