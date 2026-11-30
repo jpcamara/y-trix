@@ -162,6 +162,27 @@ Attachments are shared like any other content, including their captions.
   setting of one editor, and another client can write what it likes, so
   filter on the server too if it matters there.
 
+### Remembering a place in the document
+
+A position you read from Trix (`editor.getSelectedRange()`) is a count of
+characters, and stops pointing at the same text as soon as someone else
+types before it. If your code keeps one for later (a mention picker that
+notes where the `@` was, say), keep it as a Yjs relative position, which
+stays with the text:
+
+```js
+const place = Y.createRelativePositionFromTypeIndex(ytext, index)
+// later
+const now = Y.createAbsolutePositionFromRelativePosition(place, ytext.doc)
+if (now) editor.setSelectedRange([now.index, now.index])
+```
+
+The selection Trix itself remembers while the keyboard is elsewhere on the
+page (in a file chooser, or in your picker) is kept in place by the
+binding, so `editor.insertString()`, `insertHTML()`, `insertFile()` and
+`insertAttachment()` without a position of your own go where the user
+left the caret.
+
 ### Styling the carets
 
 Other people's carets are drawn in a layer appended to `document.body`:
