@@ -1596,9 +1596,20 @@ export class TrixBinding {
     this.settingRemote = true
     this.remoteSel = sel
     this.remoteSelRel = null
+    // The selection is somewhere else on the page (in another editor, in a
+    // text beside this one) or nowhere: Trix takes the page's selection
+    // away when it draws, whoever's it is. It was put back afterwards, but
+    // a selection that was being made with the mouse there began anew at
+    // the pointer then, and came out as a caret. So Trix's drawing leaves
+    // the page's selection alone while it is not this editor's.
+    const manager = this.controller.selectionManager
+    const elsewhere = !focused && !left && !!manager && typeof manager.clearSelection === 'function' && typeof manager.setLocationRange === 'function'
+    const own = elsewhere ? ['clearSelection', 'setLocationRange'].map((name) => [name, Object.prototype.hasOwnProperty.call(manager, name), manager[name]]) : []
+    if (elsewhere) { manager.clearSelection = () => {}; manager.setLocationRange = () => {} }
     try {
       this.origSetDocument.call(this.composition, document)
     } finally {
+      for (const [name, had, fn] of own) { if (had) manager[name] = fn; else delete manager[name] }
       this.applyingRemote = false
       this.settingRemote = false
     }

@@ -949,3 +949,50 @@ test('trix: formats an app adds to Trix\'s configuration are shared like the oth
   expect(await consistent(page)).toEqual([true, true])
   expect(page.debugFailures).toEqual([])
 })
+
+// Trix takes the page's selection away whenever it draws, also when the
+// selection is not in its editor. The binding put it back, which was enough
+// for a selection that was there, but one being made with the mouse began
+// anew at the pointer and came out as a caret (Chromium).
+for (const where of ['the other editor', 'the page beside the editors']) {
+  test(`trix: a selection being made with the mouse in ${where} is not broken by a change drawn in this editor`, async ({ page }) => {
+    await open(page)
+    const points = await page.evaluate((where) => {
+      const [a] = window.ytDemo.peers
+      a.editor.loadHTML('<div>Hello brave world</div><div>last end</div>')
+      window.ytDemo.syncAll()
+      // (in Firefox a selection dragged in a Trix editor that has not had the focus begins at the top, with Trix alone too)
+      a.element.focus()
+      let from, to
+      if (where === 'the other editor') {
+        from = a.editor.getClientRectAtPosition(7)
+        to = a.editor.getClientRectAtPosition(11)
+      } else {
+        const p = document.createElement('p')
+        p.id = 'beside'
+        p.textContent = 'Some words of the page itself'
+        document.body.insertBefore(p, document.body.firstChild)
+        const range = document.createRange()
+        range.setStart(p.firstChild, 5); range.setEnd(p.firstChild, 5)
+        from = range.getBoundingClientRect()
+        range.setStart(p.firstChild, 10); range.setEnd(p.firstChild, 10)
+        to = range.getBoundingClientRect()
+      }
+      return [from, to].map((r) => ({ x: r.left, y: r.top + r.height / 2 }))
+    }, where)
+    await page.mouse.move(points[0].x, points[0].y)
+    await page.mouse.down()
+    // someone's change, before the mouse has moved, drawn in the second editor (and held back in the first while the button is down there)
+    await page.evaluate(() => {
+      const b = window.ytDemo.peers[1]
+      const y = b.doc.getText('trix')
+      b.doc.transact(() => y.insert(y.toString().indexOf('end'), 'RR'), 'a peer')
+    })
+    await expect.poll(() => text(page, 1)).toContain('RRend')
+    await page.mouse.move((points[0].x + points[1].x) / 2, points[0].y, { steps: 2 })
+    await page.mouse.move(points[1].x, points[1].y, { steps: 2 })
+    await page.mouse.up()
+    expect(await page.evaluate(() => window.getSelection().toString())).toBe(where === 'the other editor' ? 'rave' : 'words')
+    await converge(page)
+  })
+}
