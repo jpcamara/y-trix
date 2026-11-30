@@ -892,9 +892,10 @@ test('trix: undo still works after something threw while Yjs was finishing a ste
   // (Yjs keeps a note of the step it is undoing, and with the note left standing every later undo does nothing)
   await open(page)
   await caret(page, 0, 'end')
-  await page.keyboard.type(' one')
+  // (each put in at once: typed letter by letter on a slow machine, a word can be more than one step)
+  await page.evaluate(() => window.ytDemo.peers[0].editor.insertString(' one'))
   await page.waitForTimeout(700)
-  await page.keyboard.type(' two')
+  await page.evaluate(() => window.ytDemo.peers[0].editor.insertString(' two'))
   await page.waitForTimeout(700)
   await page.evaluate(() => {
     const { binding, editor } = window.ytDemo.peers[0]
