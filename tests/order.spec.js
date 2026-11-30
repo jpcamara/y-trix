@@ -20,7 +20,11 @@ const mod = mac ? 'Meta' : 'Control'
 const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><h1>GUARD</h1><div>remote zone text</div>'
 const STARTS = [['Alpha', 2], ['beta', 0], ['gamma', 5], ['delta', 5], ['one', 0], ['one', 3], ['two', 1], ['quote', 0], ['quote', 3], ['text', 4], ['middle', 0], ['line', 2]]
 const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel']
-const REMOTES = ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
+// ORDER_NEAR=1: the change is in the lines the user is in, in the middle
+// of a word. Where the caret happens to be at that very place, or the
+// user's own keys take the word away, the two orders rightly differ.
+const REMOTES = process.env.ORDER_NEAR ? ['near gamma', 'near one', 'near two', 'near quote', 'near line', 'near alpha'] : ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
+const NEAR = { 'near gamma': ['gamma', 3], 'near one': ['one', 1], 'near two': ['two', 2], 'near quote': ['text', 2], 'near line': ['line', 1], 'near alpha': ['Alpha', 4] }
 const EVENTS = ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange', 'mousedown', 'click']
 for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
   test(`trix: a change from someone else in the middle of what a user does, far from it, leaves the same as one that comes after (seed ${seed0})`, async ({ page }) => {
@@ -41,7 +45,7 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
       const phase = ['task', 'frame'][rand(2)]
       const results = []
       for (const timed of [false, true, false]) {
-        await page.evaluate(async ({ HTML, start, remote }) => {
+        await page.evaluate(async ({ HTML, start, remote, near }) => {
           const [a, b] = window.ytDemo.peers
           a.element.focus()
           a.editor.loadHTML(HTML)
@@ -52,11 +56,21 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
           for (let tries = 0; tries < 10; tries++) { a.editor.setSelectedRange([at, at]); await frame(); const r = a.editor.getSelectedRange(); if (r[0] === at && r[1] === at) break }
           await new Promise((resolve) => setTimeout(resolve, 60))
           a.binding.undoManager.clear(); b.binding.undoManager.clear()
+          if (near) {
+            const y = b.doc.getText('trix')
+            window.nearPlace = window.ytDemo.Y.createRelativePositionFromTypeIndex(y, y.toString().indexOf(near[0]) + near[1])
+          }
           window.injected = false
           window.inject = () => {
             if (window.injected) return
             window.injected = true
             const y = b.doc.getText('trix'); const u = y.toDelta().map((op) => typeof op.insert === 'string' ? op.insert : '￼').join('')
+            if (near) {
+              // (the place as it was noted at the start, wherever the user's keys have left it)
+              const at = window.ytDemo.Y.createAbsolutePositionFromRelativePosition(window.nearPlace, b.doc)
+              if (at) { b.doc.transact(() => y.insert(at.index, 'RR'), 'a peer'); window.ytDemo.syncAll() }
+              return
+            }
             const z = u.indexOf('remote zone text')
             if (z < 0) return
             b.doc.transact(() => {
@@ -77,7 +91,7 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
             }
             document.addEventListener(event, heard, true)
           }
-        }, { HTML, start, remote })
+        }, { HTML, start, remote, near: NEAR[remote] || null })
         for (let k = 0; k < steps.length; k++) {
           if (timed && k === at) await page.evaluate(({ event, phase }) => window.arm(event, phase), { event, phase })
           const key = steps[k]
