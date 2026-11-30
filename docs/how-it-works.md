@@ -116,6 +116,14 @@ This format is what other programs see when they read the `Y.Text`: a server tha
 - Undo and redo put the caret where Trix alone does: an undo where the
   selection was before the step (which Trix tells of just before it
   changes anything), a redo behind what it brought back.
+- The app's own code can change the document in answer to a change (a
+  `trix-change` handler that tidies what was typed), and Trix announces a
+  remote change the same way, from inside the call that puts it in. What
+  the handler then changes is this editor's edit: it is written to Y
+  against the document as the remote change left it. (Taken for part of
+  the remote change, it was shown and never shared, and the editor was
+  drawn again from Y over and over.) A handler that runs in every editor
+  makes its change once in each: see the README.
 - The reader's place: Trix makes all its nodes anew at every render, so
   the browser does not keep what is on screen where it is, and lines that
   someone adds above pushed what the user was reading or typing down the

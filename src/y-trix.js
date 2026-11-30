@@ -312,7 +312,19 @@ export class TrixBinding {
     const origSetDocument = composition.setDocument
     this.origSetDocument = origSetDocument
     composition.setDocument = (document) => {
-      if (this.applyingRemote) return origSetDocument.call(composition, document)
+      if (this.applyingRemote) {
+        // The app's own code can change the document in answer to a
+        // change (a handler of trix-change that tidies what was typed),
+        // and does so while the binding is still putting someone else's
+        // change in. That is this user's editor editing: taken for part of
+        // the change being put in, it was shown and never shared, and the
+        // editor was drawn again from the shared document over and over.
+        const appEdit = this.settingRemote && document !== this.remoteDoc && composition.document === this.remoteDoc
+        if (!appEdit) return origSetDocument.call(composition, document)
+        this.lastDoc = this.remoteDoc
+        this.applyingRemote = false
+        try { return composition.setDocument(document) } finally { this.applyingRemote = true }
+      }
       const range = this.safeSelectedRange()
       const before = composition.document.getLength()
       let result = origSetDocument.call(composition, document)
@@ -1536,10 +1548,12 @@ export class TrixBinding {
     this.applyingRemote = true
     // (noted first: Trix can render, and run its filters, inside setDocument)
     this.remoteDoc = document
+    this.settingRemote = true
     try {
       this.origSetDocument.call(this.composition, document)
     } finally {
       this.applyingRemote = false
+      this.settingRemote = false
     }
     this.lastDoc = this.composition.document
     if (frozen && this.frozen) {

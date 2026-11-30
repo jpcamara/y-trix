@@ -145,3 +145,41 @@ for (const selected of [false, true]) {
     expect(await consistent(page)).toEqual([true, true])
   })
 }
+
+// The app's own code changing the document in answer to a change.
+for (const held of [false, true]) {
+  test(`trix: what an app's handler changes in answer to someone else's change is this editor's edit, and is shared${held ? ' (their change having waited for a word being composed)' : ''}`, async ({ page }) => {
+    const warnings = []
+    page.on('console', (m) => { if (m.text().includes('did not show what Y holds')) warnings.push(m.text().slice(0, 100)) })
+    await open(page)
+    await caret(page, 0, 12)
+    // (in the first editor only: a handler in every editor would make the change once each, see the README)
+    await page.evaluate(() => {
+      const p = window.ytDemo.peers[0]
+      p.element.addEventListener('trix-change', () => {
+        const at = p.editor.getDocument().toString().indexOf('TODO')
+        if (at < 0) return
+        const range = p.editor.getSelectedRange()
+        p.editor.setSelectedRange([at, at + 4])
+        p.editor.insertString('DONE')
+        if (range) p.editor.setSelectedRange(range)
+      })
+    })
+    if (held) await page.locator('trix-editor').first().dispatchEvent('compositionstart')
+    await page.evaluate(() => { const q = window.ytDemo.peers[1]; q.doc.transact(() => q.doc.getText('trix').insert(5, ' TODO'), 'a peer'); window.ytDemo.syncAll() })
+    await page.waitForTimeout(200)
+    if (held) {
+      expect(await text(page, 0)).not.toContain('TODO')
+      await page.locator('trix-editor').first().dispatchEvent('compositionend')
+    }
+    await expect.poll(() => text(page, 0)).toContain('Hello DONE world')
+    expect(await converge(page)).toContain('Hello DONE world')
+    expect(await consistent(page)).toEqual([true, true])
+    // (and the editor keeps to the shared document from then on)
+    await page.waitForTimeout(1200)
+    expect(warnings).toEqual([])
+    await page.keyboard.type('Z')
+    expect(await converge(page)).toContain('Hello DONE world.Z')
+    expect(await consistent(page)).toEqual([true, true])
+  })
+}
