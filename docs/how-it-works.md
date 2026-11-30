@@ -93,6 +93,18 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   kept with an undo step is taken there too. The others' carets are placed
   in the shadow, and one that is inside text still waiting is drawn where
   it was last.
+- The keyboard elsewhere on the page (a file chooser, a picker for an
+  emoji or a name, any button): the page's selection has left the editor,
+  and Trix remembers where it was as a place counted in the document. That
+  is where a chosen file or a picked name is put, and after someone else's
+  change it pointed at other text: the file landed in the middle of a
+  word, and with something selected, other characters were replaced. The
+  binding carries that place through remote changes. It does not give
+  Trix the new place to remember, because Trix would take the page's
+  selection into the editor at its next render; it answers for Trix when
+  Trix asks where to put something (`composition.getLocationRange`), for
+  as long as the editor is without the keyboard and Trix has noted no
+  selection of its own since.
 - The reader's place: Trix makes all its nodes anew at every render, so
   the browser does not keep what is on screen where it is, and lines that
   someone adds above pushed what the user was reading or typing down the

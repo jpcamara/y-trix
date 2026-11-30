@@ -303,6 +303,12 @@ export class TrixBinding {
 
     // Take local changes synchronously as Trix makes them.
     const composition = this.composition
+    // (where Trix puts what comes next while the keyboard is elsewhere: see awayLocation)
+    this.awayRange = null
+    this.awayFrom = null
+    const origGetLocationRange = composition.getLocationRange
+    this.origGetLocationRange = (options) => origGetLocationRange.call(composition, options)
+    composition.getLocationRange = (options) => this.awayLocation(options) || origGetLocationRange.call(composition, options)
     const origSetDocument = composition.setDocument
     this.origSetDocument = origSetDocument
     composition.setDocument = (document) => {
@@ -556,6 +562,31 @@ export class TrixBinding {
       if (this.composing || !this.isFocused()) return
       if (typeof manager.selectionDidChange === 'function') manager.selectionDidChange()
     } catch (e) {}
+  }
+
+  /** The selection as Trix has it, without what the binding keeps for it while the keyboard is elsewhere. */
+  trixSelectedRange () {
+    const location = this.origGetLocationRange ? this.origGetLocationRange() : this.composition.getLocationRange()
+    return location ? this.composition.document.rangeFromLocationRange(location) : null
+  }
+
+  /**
+   * Where Trix is to put what comes next, when the keyboard is elsewhere
+   * and someone else has changed the document since: the place Trix
+   * remembers, carried through their changes (see applyRemote). Null when
+   * Trix's own answer stands: the editor has the keyboard, a dialog holds
+   * the selection, or Trix has noted a selection of its own since.
+   */
+  awayLocation (options) {
+    if (this.awayRange === null || this.destroyed || this.applyingRemote) return null
+    try {
+      const manager = this.controller.selectionManager
+      if (this.composition.targetLocationRange || manager.lockedLocationRange || (options && options.strict === false)) return null
+      if (this.awayFrom !== manager.currentLocationRange || this.isFocused()) { this.awayRange = null; return null }
+      const document = this.composition.document
+      const last = Math.max(0, document.getLength() - 1)
+      return document.locationRangeFromRange([Math.min(this.awayRange[0], last), Math.min(this.awayRange[1], last)])
+    } catch (e) { return null }
   }
 
   safeSelectedRange () {
@@ -1228,14 +1259,39 @@ export class TrixBinding {
     // (what someone else writes right at the start of a selection is not
     // part of it: taken in, it went with the user's next Backspace or with
     // what they typed over the selection)
-    let selAfter = range ? (range[0] === range[1] ? range.map((i) => mapIndex(event.delta, i)) : [mapIndexAfter(event.delta, range[0]), mapIndex(event.delta, range[1])]) : null
-    if (selAfter && selAfter[0] > selAfter[1]) selAfter = [selAfter[1], selAfter[1]]
+    const carry = (r) => {
+      const to = r[0] === r[1] ? r.map((i) => mapIndex(event.delta, i)) : [mapIndexAfter(event.delta, r[0]), mapIndex(event.delta, r[1])]
+      return to[0] > to[1] ? [to[1], to[1]] : to
+    }
+    let selAfter = range ? carry(range) : null
+    // With the keyboard somewhere else on the page (a file chooser, a
+    // picker for an emoji or a name, any button) and the page's selection
+    // gone from the editor, Trix still remembers where the selection was,
+    // as a place counted in the document, and that is where a file chosen
+    // or a name picked is put. Left as it was, it pointed at other text
+    // after someone else's change: the file landed in the middle of a word,
+    // and with something selected, other characters were replaced. So what
+    // Trix remembers is carried through the change too (a selection held
+    // for a toolbar dialog has its own way: see frozenRange).
+    // (Trix is not told: given a new place to remember, it takes the
+    // page's selection into this editor the next time it draws. The place
+    // is kept here and handed to Trix when it asks where to put something:
+    // see awayLocation.)
+    let away = null
+    try {
+      const manager = this.controller.selectionManager
+      if (range === null && manager && !manager.lockedLocationRange && !this.composing && !this.composition.editingAttachment) {
+        const kept = this.awayRange !== null && this.awayFrom === manager.currentLocationRange ? this.awayRange : this.trixSelectedRange()
+        if (kept && typeof kept[0] === 'number' && typeof kept[1] === 'number') away = carry(kept)
+      }
+    } catch (e) {}
     let doc
     if (oldLen + (this.missingBreak ? 1 : 0) !== old.getLength() || blocks.length === 0) {
       // Y and the editor were not aligned (the first sync into an empty
       // editor): rebuild everything.
       doc = new this.T.Document(this.runsToBlocks(deltaRuns(this.ytext.toDelta())))
       selAfter = null
+      away = null
     } else {
       // Blocks touching [start, oldEnd], the character at oldEnd included so
       // that deleting a break also rebuilds the block it merged into.
@@ -1252,6 +1308,8 @@ export class TrixBinding {
       doc = new this.T.Document(blocks.slice(0, bi).concat(rebuilt, blocks.slice(bj + 1)))
     }
     this.setDocumentRemote(doc, selAfter)
+    this.awayRange = away !== null && !this.isFocused() ? away : null
+    try { this.awayFrom = this.awayRange !== null ? this.controller.selectionManager.currentLocationRange : null } catch (e) { this.awayRange = null }
     this.noteTrailingBreak()
     this.renderCursors()
   }
@@ -1923,6 +1981,7 @@ export class TrixBinding {
     if (this.shadow) { this.doc.off('update', this.onDocUpdate); this.shadow.destroy() }
     this.ytext.unobserve(this.onYChange)
     this.composition.setDocument = this.origSetDocument
+    delete this.composition.getLocationRange
     this.editor.filters.splice(0, this.editor.filters.length, ...this.origFilters)
     this.element.removeEventListener('trix-attachment-edit', this.onAttachmentEdit)
     this.element.removeEventListener('input', this.onInput)

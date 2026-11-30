@@ -92,3 +92,39 @@ test('trix: what the user does is a local change of the shared document, typed t
   await page.locator('trix-editor').first().dispatchEvent('compositionend')
   await converge(page)
 })
+
+// The keyboard somewhere else on the page (a file chooser, a picker for an
+// emoji or a name, any button): Trix remembers where the selection was, and
+// what is chosen there is put at that place.
+const elsewhere = {
+  'types before it': [(t) => t.insert(0, 'AAAAA'), 'AAAAAHello world.'],
+  'deletes before it': [(t) => t.delete(0, 3), 'lo world.'],
+  'splits the line before it': [(t) => t.insert(5, '\n', { blockBreak: true }), 'Hello\n world.'],
+  'makes text around it bold': [(t) => t.format(10, 6, { bold: true }), 'Hello world.']
+}
+for (const [what, [change, before]] of Object.entries(elsewhere)) {
+  for (const selected of [false, true]) {
+    for (const put of ['a file', 'text']) {
+      test(`trix: ${put} put in while the keyboard is elsewhere goes ${selected ? 'over what was selected' : 'where the caret was'}, after someone else ${what}`, async ({ page }) => {
+        await open(page)
+        await caret(page, 0, 12)
+        if (selected) { await page.evaluate(() => window.ytDemo.peers[0].editor.setSelectedRange([13, 17])); await page.waitForTimeout(100) }
+        await page.evaluate(() => { const field = document.createElement('input'); document.body.appendChild(field); field.focus() })
+        await page.waitForTimeout(100)
+        await page.evaluate((fn) => {
+          const p = window.ytDemo.peers[1]
+          p.doc.transact(() => new Function('t', 'return (' + fn + ')(t)')(p.doc.getText('trix')), 'a peer')
+          window.ytDemo.syncAll()
+        }, change.toString())
+        await page.waitForTimeout(200)
+        if (put === 'a file') await page.evaluate(() => window.ytDemo.peers[0].editor.insertFile(new File(['x'], 'f.txt', { type: 'text/plain' })))
+        else await page.evaluate(() => window.ytDemo.peers[0].editor.insertString('|'))
+        const mark = put === 'a file' ? '\ufffc' : '|'
+        // ("Edit" was selected, or the caret was after "world.")
+        expect((await converge(page)).split('\nSecond')[0]).toBe(before + (selected ? ' ' + mark : mark + ' Edit') + ' me in either editor.')
+        expect(await consistent(page)).toEqual([true, true])
+        expect(page.debugFailures).toEqual([])
+      })
+    }
+  }
+}
