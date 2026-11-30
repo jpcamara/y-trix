@@ -322,6 +322,13 @@ export class TrixBinding {
         const appEdit = this.settingRemote && document !== this.remoteDoc && composition.document === this.remoteDoc
         if (!appEdit) return origSetDocument.call(composition, document)
         this.lastDoc = this.remoteDoc
+        // (the selection the binding is about to put back was worked out
+        // for the document without the app's edit: it is kept with the
+        // text, to be read again after)
+        if (this.remoteSel && !this.remoteSelRel) {
+          const clamp = (i) => Math.max(0, Math.min(i, this.wtext.length))
+          try { this.remoteSelRel = this.remoteSel.map((i, k) => Y.createRelativePositionFromTypeIndex(this.wtext, clamp(i), k === 0 && this.remoteSel[0] !== this.remoteSel[1] ? 0 : -1)) } catch (e) {}
+        }
         this.applyingRemote = false
         try { return composition.setDocument(document) } finally { this.applyingRemote = true }
       }
@@ -1549,12 +1556,23 @@ export class TrixBinding {
     // (noted first: Trix can render, and run its filters, inside setDocument)
     this.remoteDoc = document
     this.settingRemote = true
+    this.remoteSel = sel
+    this.remoteSelRel = null
     try {
       this.origSetDocument.call(this.composition, document)
     } finally {
       this.applyingRemote = false
       this.settingRemote = false
     }
+    if (this.remoteSelRel) {
+      // (the app's own code changed the document meanwhile: see the hook on setDocument)
+      try {
+        const now = this.remoteSelRel.map((rel) => this.relativeToIndex(rel))
+        if (now[0] !== null && now[1] !== null) sel = [Math.min(now[0], now[1]), Math.max(now[0], now[1])]
+      } catch (e) {}
+    }
+    this.remoteSel = null
+    this.remoteSelRel = null
     this.lastDoc = this.composition.document
     if (frozen && this.frozen) {
       try {

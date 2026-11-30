@@ -183,3 +183,25 @@ for (const held of [false, true]) {
     expect(await consistent(page)).toEqual([true, true])
   })
 }
+
+for (const who of ['every editor', 'the first editor only']) {
+  test(`trix: an attachment that a handler in ${who} refuses when it arrives from someone else is taken out for everyone, and the caret stays where it was`, async ({ page }) => {
+    const warnings = []
+    page.on('console', (m) => { if (m.text().includes('did not show what Y holds')) warnings.push(m.text().slice(0, 100)) })
+    await open(page)
+    await caret(page, 0, 12)
+    await page.evaluate((who) => {
+      window.ytDemo.peers.forEach((p, i) => {
+        if (who === 'the first editor only' && i > 0) return
+        p.element.addEventListener('trix-attachment-add', (e) => { if (e.attachment.getAttribute('contentType') === 'application/pdf') e.attachment.remove() })
+      })
+    }, who)
+    await page.evaluate(() => { const q = window.ytDemo.peers[1]; q.doc.transact(() => q.doc.getText('trix').insertEmbed(5, { attachment: { contentType: 'application/pdf', filename: 'a.pdf', filesize: 10, url: '/a.pdf' } }), 'a peer'); window.ytDemo.syncAll() })
+    await expect.poll(() => page.evaluate(() => window.ytDemo.peers.map((p) => p.doc.getText('trix').toDelta().filter((op) => typeof op.insert !== 'string').length))).toEqual([0, 0])
+    await page.waitForTimeout(1200)
+    expect(warnings).toEqual([])
+    await page.keyboard.type('Z')
+    expect(await converge(page)).toContain('Hello world.Z Edit')
+    expect(await consistent(page)).toEqual([true, true])
+  })
+}
