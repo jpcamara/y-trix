@@ -19,7 +19,7 @@ import { test, expect } from '@playwright/test'
 import { open, docJSON, consistent, rendered } from './helpers.js'
 const mac = process.platform === 'darwin'
 const mod = mac ? 'Meta' : 'Control'
-const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><div>pic  after</div><h1>GUARD</h1><div>remote zone text</div>'
+const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><div>pic  after</div><h1>GUARD</h1><div>remote part word</div>'
 const STARTS = [['Alpha', 2], ['beta', 0], ['gamma', 5], ['delta', 5], ['one', 0], ['one', 3], ['two', 1], ['quote', 0], ['quote', 3], ['text', 4], ['middle', 0], ['line', 2]]
 const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel', 'click:beta', 'click:gamma', 'click:one', 'click:quote', 'click:line', 'dblclick:gamma', 'dblclick:two', 'dblclick:text', 'click:pic']
 // ORDER_NEAR=1: the change is in the lines the user is in, in the middle
@@ -74,7 +74,7 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
               if (at) { b.doc.transact(() => y.insert(at.index, 'RR'), 'a peer'); window.ytDemo.syncAll() }
               return
             }
-            const z = u.indexOf('remote zone text')
+            const z = u.indexOf('remote part word')
             if (z < 0) return
             b.doc.transact(() => {
               if (remote === 'insert') y.insert(z + 9, 'RR')
