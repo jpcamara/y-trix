@@ -25,7 +25,8 @@ const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspac
 // ORDER_NEAR=1: the change is in the lines the user is in, in the middle
 // of a word. Where the caret happens to be at that very place, or the
 // user's own keys take the word away, the two orders rightly differ.
-const REMOTES = process.env.ORDER_NEAR ? ['near gamma', 'near one', 'near two', 'near quote', 'near line', 'near alpha'] : ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
+// (ORDER_MANY=1: three changes, of kinds that do not depend on each other's order)
+const REMOTES = process.env.ORDER_MANY ? ['insert', 'bold', 'heading', 'append'] : process.env.ORDER_NEAR ? ['near gamma', 'near one', 'near two', 'near quote', 'near line', 'near alpha'] : ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
 const NEAR = { 'near gamma': ['gamma', 3], 'near one': ['one', 1], 'near two': ['two', 2], 'near quote': ['text', 2], 'near line': ['line', 1], 'near alpha': ['Alpha', 4] }
 const EVENTS = ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange', 'mousedown', 'click']
 for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
@@ -41,13 +42,15 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
     for (let round = 0; round < Number(process.env.ORDER_ROUNDS || 8); round++) {
       const start = STARTS[rand(STARTS.length)]
       const steps = Array.from({ length: 2 + rand(5) }, () => KEYS[rand(KEYS.length)])
+      // (ORDER_MANY=1: three changes, each at a step and an instant of its own)
       const remote = REMOTES[rand(REMOTES.length)]
       const at = rand(steps.length)
+      const more = process.env.ORDER_MANY && !process.env.ORDER_NEAR ? REMOTES.filter((r) => r !== remote).slice(rand(3), rand(3) + 2).map((r) => [r, rand(steps.length), EVENTS[rand(EVENTS.length)], ['task', 'frame'][rand(2)]]) : []
       const event = EVENTS[rand(EVENTS.length)]
       const phase = ['task', 'frame'][rand(2)]
       const results = []
       for (const timed of [false, true, false]) {
-        await page.evaluate(async ({ HTML, start, remote, near }) => {
+        await page.evaluate(async ({ HTML, start, first, near }) => {
           const [a, b] = window.ytDemo.peers
           a.element.focus()
           a.editor.loadHTML(HTML)
@@ -63,10 +66,10 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
             const y = b.doc.getText('trix')
             window.nearPlace = window.ytDemo.Y.createRelativePositionFromTypeIndex(y, y.toString().indexOf(near[0]) + near[1])
           }
-          window.injected = false
-          window.inject = () => {
-            if (window.injected) return
-            window.injected = true
+          window.injected = {}
+          window.inject = (remote = first) => {
+            if (window.injected[remote]) return
+            window.injected[remote] = true
             const y = b.doc.getText('trix'); const u = y.toDelta().map((op) => typeof op.insert === 'string' ? op.insert : '￼').join('')
             if (near) {
               // (the place as it was noted at the start, wherever the user's keys have left it)
@@ -74,29 +77,33 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
               if (at) { b.doc.transact(() => y.insert(at.index, 'RR'), 'a peer'); window.ytDemo.syncAll() }
               return
             }
-            const z = u.indexOf('remote part word')
+            // (found by its first words, and its end by its last: one of the other changes may have been made already)
+            const z = u.indexOf('remote pa')
             if (z < 0) return
+            const end = u.indexOf('word', z) + 4
             b.doc.transact(() => {
               if (remote === 'insert') y.insert(z + 9, 'RR')
               if (remote === 'bold') y.format(z, 6, { bold: true })
-              if (remote === 'heading') y.format(z + 16, 1, { block: ['heading1'] })
-              if (remote === 'quote') y.format(z + 16, 1, { block: ['quote'] })
-              if (remote === 'append') y.insert(z + 17, 'appended\n', { blockBreak: true })
+              if (remote === 'heading') y.format(end, 1, { block: ['heading1'] })
+              if (remote === 'quote') y.format(end, 1, { block: ['quote'] })
+              if (remote === 'append') y.insert(end + 1, 'appended\n', { blockBreak: true })
               if (remote === 'delete') y.delete(z + 7, 5)
             }, 'a peer')
             window.ytDemo.syncAll()
           }
-          window.arm = (event, phase) => {
+          window.arm = (event, phase, remote = first) => {
+            const inject = () => window.inject(remote)
             const heard = () => {
               document.removeEventListener(event, heard, true)
-              if (phase === 'task') setTimeout(window.inject, 0)
-              if (phase === 'frame') requestAnimationFrame(window.inject)
+              if (phase === 'task') setTimeout(inject, 0)
+              if (phase === 'frame') requestAnimationFrame(inject)
             }
             document.addEventListener(event, heard, true)
           }
-        }, { HTML, start, remote, near: NEAR[remote] || null })
+        }, { HTML, start, first: remote, near: NEAR[remote] || null })
         for (let k = 0; k < steps.length; k++) {
           if (timed && k === at) await page.evaluate(({ event, phase }) => window.arm(event, phase), { event, phase })
+          for (const [r, where, e, ph] of more) if (timed && k === where) await page.evaluate(({ e, ph, r }) => window.arm(e, ph, r), { e, ph, r })
           const key = steps[k]
           if (/^(click|dblclick|shiftclick):/.test(key)) {
             const [how, word] = key.split(':')
@@ -112,9 +119,11 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
           else await page.keyboard.press(key)
           await page.waitForTimeout(50)
           if (timed && k === at) { await page.waitForTimeout(40); await page.evaluate(() => window.inject()) }
+          for (const [r, where] of more) if (timed && k === where) { await page.waitForTimeout(40); await page.evaluate((r) => window.inject(r), r) }
         }
         await page.waitForTimeout(80)
         await page.evaluate(() => window.inject())
+        for (const [r] of more) await page.evaluate((r) => window.inject(r), r)
         await page.waitForTimeout(60)
         await page.keyboard.type('Z')
         await page.evaluate(() => window.ytDemo.syncAll())
