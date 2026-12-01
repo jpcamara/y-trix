@@ -489,13 +489,27 @@ export class TrixBinding {
         // (Firefox goes on from the word after the caret has been moved with the keys, too)
         const moves = /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key || '') && GECKO.test(this.win.navigator.userAgent)
         if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta' && !moves) this.picked = null
+        // (and with Shift, a key that goes a page on or to an end of the
+        // document selects from the word, as a click does there: the keys
+        // that go by letters, words and lines do not)
+        const picked = this.picked
+        if (moves && picked !== null && picked.base !== null && picked.lost && event.shiftKey) {
+          const mac = /Mac|iP(hone|ad|od)/.test(this.win.navigator.platform || '')
+          // (so does the up arrow in the first line and the down arrow in the last, which go to the document's end)
+          const far = /^Page/.test(event.key) || (/^(Home|End)$/.test(event.key) ? mac || event.ctrlKey : /^Arrow(Up|Down)$/.test(event.key) && ((mac && event.metaKey) || this.inEdgeLine(event.key === 'ArrowUp')))
+          if (far) {
+            picked.was = this.selectionRuns()
+            picked.from = this.safeSelectedRange()
+            setTimeout(() => { if (this.picked === picked && !this.destroyed && this.isFocused()) this.extendByWords(picked, true) }, 0)
+          }
+        }
         return
       }
       if (event.button !== 0) return
       if (event.type === 'mousedown') {
         // (a triple click picks the paragraph, and Shift and a click then go on by paragraphs)
         if (!event.shiftKey) this.picked = event.detail === 2 || event.detail === 3 ? { base: null, lost: false, more: false, lines: event.detail === 3 } : null
-        else if (this.picked !== null) this.picked.more = true
+        else if (this.picked !== null) { this.picked.more = true; this.picked.was = this.selectionRuns(); this.picked.from = this.safeSelectedRange() }
         return
       }
       const picked = this.picked
@@ -957,7 +971,7 @@ export class TrixBinding {
    * has done already.
    * @param {{base: {anchor: any, head: any}}} picked
    */
-  extendByWords (picked) {
+  extendByWords (picked, key = false) {
     try {
       const view = this.element.ownerDocument.defaultView
       const gecko = GECKO.test(view.navigator.userAgent)
@@ -965,7 +979,10 @@ export class TrixBinding {
       const keep = !directionless(view)
       const a = this.relativeToIndex(picked.base.anchor)
       const h = this.relativeToIndex(picked.base.head)
-      const now = this.safeSelectedRange()
+      // (after a key Trix has not read the selection yet)
+      const manager = this.controller.selectionManager
+      const read = key ? manager.getLocationRange({ strict: false }) : null
+      const now = read ? this.composition.document.rangeFromLocationRange(read) : this.safeSelectedRange()
       if (a === null || h === null || !now) return
       const base = [Math.min(a, h), Math.max(a, h)]
       const string = this.composition.document.toString()
@@ -998,20 +1015,62 @@ export class TrixBinding {
       const focus = back ? (words ? part(now[0])[0] : now[0]) : (words ? part(now[1])[1] : now[1])
       // (kept: the double clicked word and from it to the click, wherever the browser began this time)
       // (Firefox from the word's start to a click inside it or after it, and from its end to one before it)
-      const range = gecko ? (focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, now[1]] : [now[0], focus]
-      if (range[0] === now[0] && range[1] === now[1]) return
+      // (Firefox only where the click or key went past the word's far end:
+      // before its start with a selection that ran forwards or a caret,
+      // after its end with one that ran backwards. Elsewhere it goes on
+      // from where the selection began, as it has. A click inside the word
+      // selects from the word's start.)
+      const inside = base[0] <= focus && focus <= base[1]
+      if (gecko && inside && key) return
+      if (key && picked.from && picked.from[0] === now[0] && picked.from[1] === now[1]) return
+      const past = inside || (focus < base[0] && picked.was !== 'back') || (focus > base[1] && picked.was === 'back')
+      // (where the selection began before the click or key)
+      const began = picked.from ? (picked.was === 'back' ? picked.from[1] : picked.from[0]) : base[0]
+      const range = gecko ? (!past ? [Math.min(began, focus), Math.max(began, focus)] : focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, now[1]] : [now[0], focus]
+      if (range[0] === now[0] && range[1] === now[1] && !(gecko && !key)) return
       this.editor.setSelectedRange(range)
       // (From its end to its start where the browser goes by the end the
       // selection was begun at. On a Mac, Chromium and Safari have a
       // selection made with the mouse without a direction, as Trix has
       // just set it: the next Shift and arrow moves the end on its side.)
-      if (keep && focus < base[0] && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+      if ((gecko ? focus === range[0] : keep && focus < base[0]) && domSel.rangeCount > 0 && !domSel.isCollapsed) {
         const r = domSel.getRangeAt(0)
         domSel.setBaseAndExtent(r.endContainer, r.endOffset, r.startContainer, r.startOffset)
       }
       // (a paragraph is picked with the break after it: see placeOverBreak)
       if (picked.lines && words) this.placeOverBreak(domSel, keep && focus < base[0] ? [true, false] : [false, true])
     } catch (e) {}
+  }
+
+  /**
+   * Whether the end of the selection the keys move is in the first line
+   * of the document as it is drawn (or the last).
+   */
+  inEdgeLine (first) {
+    try {
+      const domSel = this.element.ownerDocument.defaultView.getSelection()
+      if (!domSel || domSel.rangeCount === 0 || !this.element.contains(domSel.focusNode)) return false
+      const at = this.element.ownerDocument.createRange()
+      at.setStart(domSel.focusNode, domSel.focusOffset)
+      const here = at.getClientRects()[0] || at.getBoundingClientRect()
+      const edge = this.editor.getClientRectAtPosition(first ? 0 : Math.max(0, this.composition.document.getLength() - 1))
+      if (!here || !edge || (!here.height && !here.top)) return false
+      return Math.abs(here.top - edge.top) < Math.max(4, here.height / 2)
+    } catch (e) { return false }
+  }
+
+  /**
+   * Which way the page's selection runs: 'back' from its end to its start.
+   */
+  selectionRuns () {
+    try {
+      const domSel = this.element.ownerDocument.defaultView.getSelection()
+      if (!domSel || domSel.rangeCount === 0 || domSel.isCollapsed) return 'on'
+      const order = this.element.ownerDocument.createRange()
+      order.setStart(domSel.focusNode, domSel.focusOffset)
+      order.setEnd(domSel.anchorNode, domSel.anchorOffset)
+      return order.collapsed ? 'on' : 'back'
+    } catch (e) { return 'on' }
   }
 
   safeSelectedRange () {

@@ -114,3 +114,39 @@ test('trix: Shift and a click or an arrow after a triple click select the same a
   }
   expect(wrong).toEqual([])
 })
+
+// The keys after a double click. Firefox selects from the word when a key
+// with Shift goes a page on or to an end of the document (the up arrow in
+// the first line does), as it does for a click, and not for the keys that
+// go by letters, words or lines; the others have nothing of the kind.
+const HTML3 = '<div>Alpha beta gamma delta epsilon zeta</div><div>second line, with words; more-words here</div><div>third line of text here</div><h1>GUARD</h1><div>remote part word</div>'
+const KEYS = [['Shift+ArrowUp'], ['Shift+ArrowDown'], ['Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft'], ['Shift+Home'], ['Shift+End'], ['Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['Shift+Meta+ArrowLeft'], ['Shift+Meta+ArrowUp'], ['Shift+PageUp'], ['Shift+PageDown'], ['Shift+End', 'Shift+Home'], ['Shift+ArrowLeft', 'Shift+Home'], ['ArrowUp', 'Shift+Home'], ['ArrowUp', 'Shift+End'], ['ArrowDown', 'Shift+Meta+ArrowDown'], ['Shift+Home', 'Shift+ArrowRight', 'Shift+End'], ['Shift+Meta+ArrowRight']]
+test('trix: Shift and the keys after a double click select the same after someone else\'s change as without it', async ({ page, browserName }) => {
+  test.setTimeout(600000)
+  await open(page)
+  await docJSON(page, 0)
+  const wrong = []
+  for (const word of ['gamma', 'with', 'Alpha', 'zeta', 'here']) for (const keys of KEYS) {
+    const results = []
+    for (const timed of [false, true]) {
+      await page.evaluate(async ({ HTML3 }) => {
+        const [a, b] = window.ytDemo.peers
+        a.element.focus()
+        a.editor.loadHTML(HTML3)
+        window.ytDemo.syncAll()
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        window.inject = () => { const y = b.doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() }
+      }, { HTML3 })
+      const p = await page.evaluate((word) => { const editor = window.ytDemo.peers[0].editor; const r = editor.getClientRectAtPosition(editor.getDocument().toString().indexOf(word) + 2); return { x: r.left + 1, y: r.top + r.height / 2 } }, word)
+      const state = () => page.evaluate(() => { const s = window.getSelection(); const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.setEnd(s.anchorNode, s.anchorOffset); return JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + (r.collapsed ? '>' : '<') })
+      await page.mouse.dblclick(p.x, p.y)
+      await page.waitForTimeout(300)
+      if (timed) { await page.evaluate(() => window.inject()); await page.waitForTimeout(80) }
+      const trail = []
+      for (const key of keys) { await page.keyboard.press(key); await page.waitForTimeout(60); trail.push(await state()) }
+      results.push(trail.join(' '))
+    }
+    if (results[0] !== results[1]) wrong.push(`${word} ${keys.join(',')}\n   got  ${results[1]}\n   late ${results[0]}`)
+  }
+  expect(wrong).toEqual([])
+})
