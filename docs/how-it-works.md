@@ -139,7 +139,8 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   of that line, and the browser remembers which of the two the caret is
   at. Set again by a script, the caret is at the start of the next line:
   End then went on to the end of that line, the down arrow two lines
-  down, and what was typed next followed. Before a remote change is drawn
+  down, and what was typed next followed. Before a remote change is drawn,
+  where the letters before and after the caret are drawn on two lines,
   the binding asks the browser whether the caret is at the end of its
   line (told to select from the caret to the line's end, it selects
   nothing there), and afterwards, if the caret is at the start of a line,

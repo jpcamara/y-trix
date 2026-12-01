@@ -1878,11 +1878,13 @@ export class TrixBinding {
     // down arrow two lines down, and what was typed next followed.
     let lineEnd = false
     try {
-      // (Asking the browser moves the selection for a moment, at which
-      // Firefox forgets the column of the up and down arrows and scrolls
-      // to the caret. There the key that goes to the end of a line is what
-      // tells, if nothing was pressed since.)
-      if (focused && !this.composing && domSel.rangeCount > 0 && domSel.isCollapsed && typeof domSel.modify === 'function' && this.element.contains(domSel.anchorNode)) lineEnd = GECKO.test(win.navigator.userAgent) ? this.lineEndKey : this.atLineEnd(domSel)
+      // (Only where a line ends and the paragraph goes on, which is seen
+      // from where the letters before and after the caret are drawn: see
+      // atWrap. Asking the browser moves the selection for a moment, at
+      // which Firefox forgets the column of the up and down arrows and
+      // scrolls to the caret. There the key that goes to the end of a line
+      // is what tells, if nothing was pressed since.)
+      if (focused && !this.composing && domSel.rangeCount > 0 && domSel.isCollapsed && typeof domSel.modify === 'function' && this.element.contains(domSel.anchorNode)) lineEnd = this.atWrap(domSel) !== null && (GECKO.test(win.navigator.userAgent) ? this.lineEndKey : this.atLineEnd(domSel))
     } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
@@ -2116,7 +2118,7 @@ export class TrixBinding {
 
   moveToLineEnd (domSel) {
     try {
-      if (domSel.rangeCount === 0 || !domSel.isCollapsed || this.atLineEnd(domSel)) return
+      if (domSel.rangeCount === 0 || !domSel.isCollapsed || this.atWrap(domSel) === null || this.atLineEnd(domSel)) return
       const node = domSel.anchorNode
       const offset = domSel.anchorOffset
       const manager = this.controller.selectionManager
