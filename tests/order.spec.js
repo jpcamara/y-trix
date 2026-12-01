@@ -21,13 +21,15 @@ const mac = process.platform === 'darwin'
 const mod = mac ? 'Meta' : 'Control'
 const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><div>pic  after</div><h1>GUARD</h1><div>remote part word</div>'
 const STARTS = [['Alpha', 2], ['beta', 0], ['gamma', 5], ['delta', 5], ['one', 0], ['one', 3], ['two', 1], ['quote', 0], ['quote', 3], ['text', 4], ['middle', 0], ['line', 2]]
-const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel', 'click:beta', 'click:gamma', 'click:one', 'click:quote', 'click:line', 'dblclick:gamma', 'dblclick:two', 'dblclick:text', 'click:pic']
+const ALL_KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel', 'click:beta', 'click:gamma', 'click:one', 'click:quote', 'click:line', 'dblclick:gamma', 'dblclick:two', 'dblclick:text', 'click:pic']
 // ORDER_NEAR=1: the change is in the lines the user is in, in the middle
 // of a word. Where the caret happens to be at that very place, or the
 // user's own keys take the word away, the two orders rightly differ.
 // (ORDER_MANY=1: three changes, of kinds that do not depend on each other's order)
 const REMOTES = process.env.ORDER_MANY ? ['insert', 'bold', 'heading', 'append'] : process.env.ORDER_NEAR ? ['near gamma', 'near one', 'near two', 'near quote', 'near line', 'near alpha'] : ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
 const NEAR = { 'near gamma': ['gamma', 3], 'near one': ['one', 1], 'near two': ['two', 2], 'near quote': ['text', 2], 'near line': ['line', 1], 'near alpha': ['Alpha', 4] }
+// (with the change in the user's lines the clicks are left out: they find their place by a word, which the change may be in)
+const KEYS = process.env.ORDER_NEAR ? ALL_KEYS.filter((key) => !key.includes('click:')) : ALL_KEYS
 const EVENTS = ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange', 'mousedown', 'click']
 for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
   test(`trix: a change from someone else in the middle of what a user does, far from it, leaves the same as one that comes after (seed ${seed0})`, async ({ page }) => {
