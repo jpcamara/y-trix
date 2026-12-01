@@ -698,7 +698,7 @@ export class TrixBinding {
         } catch (e) {}
         if (!lost) return
         try {
-          if (this.keepColumn(goal.x, from, goal.from, goal.fromEnd, landed)) goal.broken = false
+          if (this.keepColumn(goal.x, from, goal.from, goal.fromEnd, landed, !!event.shiftKey)) goal.broken = false
           const end = this.caretRect()
           if (end !== null && landed !== null && goal.line !== null) goal.line = { left: end.left, top: landed.top, bottom: landed.bottom, height: landed.height }
         } catch (e) {}
@@ -934,7 +934,7 @@ export class TrixBinding {
    * the keys to come. False, with the selection as it was, when that place
    * is gone or has moved, or the line is not reached.
    */
-  walkFrom (from, x, now, fromEnd = false, cameDown = false) {
+  walkFrom (from, x, now, fromEnd = false, cameDown = false, extend = null) {
     const selection = this.element.ownerDocument.defaultView.getSelection()
     if (!from || !selection || typeof selection.modify !== 'function' || selection.rangeCount === 0) return false
     const was = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
@@ -943,8 +943,12 @@ export class TrixBinding {
     // walk is done with a caret, and the selection made to where that
     // came. Taken there as the end of a selection, it goes astray when
     // the walk passes the place the selection began at.)
-    const alone = !selection.isCollapsed && fromEnd && !/Chrom(e|ium)\//.test(view.navigator.userAgent)
-    const caret = selection.isCollapsed || alone
+    // (`extend`: the key was pressed with Shift. The selection can be a
+    // caret all the same, where the browser took its end to the place it
+    // began at, and is walked as a selection from there.)
+    const selecting = extend === null ? !selection.isCollapsed : extend
+    const alone = selecting && fromEnd && !/Chrom(e|ium)\//.test(view.navigator.userAgent)
+    const caret = !selecting || alone
     // (the page is not to scroll to where the walk begins)
     const scroll = [view.scrollX, view.scrollY, this.element.scrollLeft, this.element.scrollTop]
     let reached = false
@@ -1025,14 +1029,14 @@ export class TrixBinding {
    * the line it is in, if it is not there (see onGoalKey). True if the
    * browser has its column back as well (see walkFrom).
    */
-  keepColumn (x, before, from, fromEnd = false, landed = null) {
+  keepColumn (x, before, from, fromEnd = false, landed = null, extend = null) {
     const now = landed || this.caretRect()
     if (now === null) return false
     // (The browser has not gone to another line: in the first line and the
     // last it goes to the line's start or its end, and that is where the
     // caret belongs.)
     if (before && Math.abs(now.top - before.top) < 2 && Math.abs(now.bottom - before.bottom) < 2) return false
-    const walked = this.walkFrom(from, x, now, fromEnd, !!before && now.top > before.top + 1)
+    const walked = this.walkFrom(from, x, now, fromEnd, !!before && now.top > before.top + 1, extend)
     if (walked) return walked === true
     // (Failing that, the place in the line that is nearest the column,
     // which can be a letter away from the browser's: it rounds in a way of
@@ -1065,7 +1069,7 @@ export class TrixBinding {
     if (there && Math.abs(there.left - x) >= Math.abs(now.left - x)) return
     const selection = doc.defaultView.getSelection()
     if (selection.focusNode === node && selection.focusOffset === offset) return
-    if (selection.isCollapsed) selection.setBaseAndExtent(node, offset, node, offset)
+    if (selection.isCollapsed && !extend) selection.setBaseAndExtent(node, offset, node, offset)
     else selection.setBaseAndExtent(selection.anchorNode, selection.anchorOffset, node, offset)
     return false
   }
