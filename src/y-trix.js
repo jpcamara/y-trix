@@ -681,14 +681,14 @@ export class TrixBinding {
         // (the line the browser took it to: see lineRect)
         let landed = null
         try { landed = this.lineRect(this.win.getSelection(), down, from.top); goal.line = landed } catch (e) {}
-        // (Set out from a line's end, Shift and the up arrow in the first
-        // line take the selection to the line's start, and that is the
-        // column from there on, and where the next walk begins. Set out
-        // from elsewhere, and without Shift, the browser keeps the column
-        // it had.)
+        // (On a Mac, set out from a line's end, Shift and the up arrow in
+        // the first line take the selection to the line's start, and that
+        // is the column from there on, and where the next walk begins. Set
+        // out from elsewhere, without Shift, and off the Mac, the browser
+        // keeps the column it had.)
         try {
           const now = landed || this.caretRect()
-          if (goal.fromEnd && event.shiftKey && now !== null && Math.abs(now.top - from.top) < 2 && Math.abs(now.bottom - from.bottom) < 2 && Math.abs(now.left - from.left) >= 1) {
+          if (goal.fromEnd && event.shiftKey && directionless(this.win) && now !== null && Math.abs(now.top - from.top) < 2 && Math.abs(now.bottom - from.bottom) < 2 && Math.abs(now.left - from.left) >= 1) {
             goal.x = now.left
             goal.from = this.caretPlace()
             goal.fromEnd = false
