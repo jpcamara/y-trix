@@ -126,6 +126,10 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   pressed before the change came. The place it picks can be a letter away
   from the one the browser would have picked, which rounds in a way of its
   own (about one walk in twenty through lines of different sizes).
+- A word selected with a double click, and Shift and a click after it:
+  the browser goes on by whole words from the word that was clicked. It
+  forgets that when the selection is put back after someone else's change,
+  and the Shift and click then selects up to the letter that was clicked.
 - Undo and redo put the caret where Trix alone does: an undo where the
   selection was before the step (which Trix tells of just before it
   changes anything), a redo behind what it brought back.

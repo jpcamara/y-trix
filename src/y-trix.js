@@ -1973,6 +1973,14 @@ export class TrixBinding {
       if (asked && this.controller.compositionRevisionWhenLocationRangeRequested === this.composition.revision) return null
       const range = this.composition.getSelectedRange()
       if (!range || range[0] !== range[1]) return null
+      // (The caret has gone somewhere else and Trix has not heard of it
+      // yet, as for a fifth of a second after a click: the formats it has
+      // are still those of the old place, and it drops what was switched
+      // on there when it hears. Carried over a change from someone else
+      // in that time, they were given to what was typed at the new place.)
+      const manager = this.controller.selectionManager
+      const page = manager && manager.paused ? this.safeSelectedRange() : null
+      if (page && (page[0] !== range[0] || page[1] !== range[1])) return null
       const now = this.composition.currentAttributes || {}
       const there = this.composition.document.getCommonAttributesAtRange(range) || {}
       const known = this.config.textAttributes

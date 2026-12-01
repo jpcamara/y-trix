@@ -1,6 +1,6 @@
 // Things a user does one after another, picked at random (letters, Enter,
 // Backspace, moving and selecting with the keys, formats, the toolbar's
-// buttons), and one change from someone else in a far part of the
+// buttons, clicks and double clicks), and one change from someone else in a far part of the
 // document, handed over at a random instant in the middle of them (see
 // tests/timed.spec.js). The two do not touch, so the document and the
 // caret have to end up as they do when the change comes after everything:
@@ -9,7 +9,9 @@
 // (Trix does not always make the same of the same keys) is left out.
 // ORDER_SEEDS=1,2,3 ORDER_ROUNDS=8 pick the runs.
 //
-// Left out: undo and redo (Trix alone ends its undo steps now here, now
+// Left out: Shift and a click after a double click (the browser goes on by
+// words from the word that was clicked, which it forgets when the
+// selection is put back after a change), undo and redo (Trix alone ends its undo steps now here, now
 // there, for the same keys), the up and down arrows (the column the
 // binding keeps for them after a change can be a letter off: see
 // docs/how-it-works.md), and Tab, which outside a list leaves the editor.
@@ -17,9 +19,9 @@ import { test, expect } from '@playwright/test'
 import { open, docJSON, consistent, rendered } from './helpers.js'
 const mac = process.platform === 'darwin'
 const mod = mac ? 'Meta' : 'Control'
-const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><h1>GUARD</h1><div>remote zone text</div>'
+const HTML = '<div>Alpha beta gamma delta</div><ul><li>one</li><li>two</li></ul><blockquote>quote text</blockquote><div>middle line here</div><div>pic  after</div><h1>GUARD</h1><div>remote zone text</div>'
 const STARTS = [['Alpha', 2], ['beta', 0], ['gamma', 5], ['delta', 5], ['one', 0], ['one', 3], ['two', 1], ['quote', 0], ['quote', 3], ['text', 4], ['middle', 0], ['line', 2]]
-const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel']
+const KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Backspace', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowRight', mod + '+b', mod + '+i', mac ? 'Meta+ArrowLeft' : 'Home', mac ? 'Meta+ArrowRight' : 'End', mac ? 'Alt+ArrowLeft' : 'Control+ArrowLeft', mac ? 'Alt+Shift+ArrowRight' : 'Control+Shift+ArrowRight', mac ? 'Alt+Backspace' : 'Control+Backspace', 'button:bullet', 'button:quote', 'button:heading1', 'button:code', 'button:number', 'button:strike', 'button:increaseNestingLevel', 'button:decreaseNestingLevel', 'click:beta', 'click:gamma', 'click:one', 'click:quote', 'click:line', 'dblclick:gamma', 'dblclick:two', 'dblclick:text', 'click:pic']
 // ORDER_NEAR=1: the change is in the lines the user is in, in the middle
 // of a word. Where the caret happens to be at that very place, or the
 // user's own keys take the word away, the two orders rightly differ.
@@ -49,6 +51,7 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
           const [a, b] = window.ytDemo.peers
           a.element.focus()
           a.editor.loadHTML(HTML)
+          { const p = a.editor.getDocument().toString().indexOf('pic ') + 4; a.editor.setSelectedRange([p, p]); a.editor.insertAttachment(new window.Trix.Attachment({ content: '<b>@m</b>', contentType: 'mention' })) }
           window.ytDemo.syncAll()
           await new Promise((resolve) => setTimeout(resolve, 30))
           const at = a.editor.getDocument().toString().indexOf(start[0]) + start[1]
@@ -95,7 +98,17 @@ for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
         for (let k = 0; k < steps.length; k++) {
           if (timed && k === at) await page.evaluate(({ event, phase }) => window.arm(event, phase), { event, phase })
           const key = steps[k]
-          if (key.startsWith('button:')) await page.locator(`trix-toolbar [data-trix-attribute=${key.slice(7)}], trix-toolbar [data-trix-action=${key.slice(7)}]`).first().click({ timeout: 1000 }).catch(() => {}) // (a button that is switched off is not pressed)
+          if (/^(click|dblclick|shiftclick):/.test(key)) {
+            const [how, word] = key.split(':')
+            const p = await page.evaluate((word) => { const ed = window.ytDemo.peers[0].editor; const at = ed.getDocument().toString().indexOf(word); if (at < 0) return null; const r = ed.getClientRectAtPosition(at + 1); return r ? { x: r.left, y: r.top + r.height / 2 } : null }, word)
+            if (p && p.y > 0 && p.y < 700) {
+              if (how === 'shiftclick') await page.keyboard.down('Shift')
+              if (how === 'dblclick') await page.mouse.dblclick(p.x, p.y); else await page.mouse.click(p.x, p.y)
+              if (how === 'shiftclick') await page.keyboard.up('Shift')
+              // (for a fifth of a second after a click Trix alone takes the next key for the place the caret was before)
+              await page.waitForTimeout(260)
+            }
+          } else if (key.startsWith('button:')) await page.locator(`trix-toolbar [data-trix-attribute=${key.slice(7)}], trix-toolbar [data-trix-action=${key.slice(7)}]`).first().click({ timeout: 1000 }).catch(() => {}) // (a button that is switched off is not pressed)
           else await page.keyboard.press(key)
           await page.waitForTimeout(50)
           if (timed && k === at) { await page.waitForTimeout(40); await page.evaluate(() => window.inject()) }
