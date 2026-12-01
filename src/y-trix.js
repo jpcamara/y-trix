@@ -583,23 +583,29 @@ export class TrixBinding {
     this.keySelected = false
     // (and whether the last key was the one that goes to the end of the line: see atLineEnd)
     this.lineEndKey = false
+    // (and whether it was the one before the last: see onGoalKey)
+    this.lineEndWas = false
+    // (and whether the end a selection began at is at a line's end: Firefox, see followLineEnd)
+    this.lineEndBegan = false
     this.onDirectionKey = (event) => {
-      if (event.type !== 'keydown') { this.keySelected = false; this.lineEndKey = false; return }
+      if (event.type !== 'keydown') { this.keySelected = false; this.lineEndKey = false; this.lineEndWas = false; this.lineEndBegan = false; return }
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
+      this.lineEndWas = this.lineEndKey
       this.keySelected = event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)
       this.lineEndKey = !event.shiftKey && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && event.metaKey))
+      if (GECKO.test(this.win.navigator.userAgent)) this.followLineEnd(event)
     }
     element.addEventListener('keydown', this.onDirectionKey, true)
-    // (Firefox: a click at the end of a line that goes on in the next
-    // puts the caret at that line's end too, which is seen from where the
-    // click was)
+    // (a click at the end of a line that goes on in the next puts the
+    // caret at that line's end too, which is seen from where the click
+    // was)
     this.onLineEndClick = (event) => {
       try {
-        if (this.destroyed || event.button !== 0 || !GECKO.test(this.win.navigator.userAgent)) return
+        if (this.destroyed || event.button !== 0) return
         const selection = this.win.getSelection()
         if (!selection || selection.rangeCount === 0 || !selection.isCollapsed || !this.element.contains(selection.anchorNode)) return
         const wrap = this.atWrap(selection)
-        if (wrap !== null && event.clientY < wrap.after.top) this.lineEndKey = true
+        if (wrap !== null && event.clientY < wrap.after.top) { this.lineEndKey = true; this.lineEndBegan = true }
       } catch (e) {}
     }
     element.addEventListener('mouseup', this.onLineEndClick)
@@ -622,8 +628,23 @@ export class TrixBinding {
       } catch (e) {}
       const here = this.caretRect(end)
       if (here === null) { this.goal = null; return }
-      if (this.goal === null) this.goal = { x: here.left, broken: false, from: this.caretPlace(end) }
+      let wrap = null
+      if (this.goal === null) {
+        // (Setting out from the end of a line that goes on in the next:
+        // the column is that end's, and the walk has to begin there and
+        // not at the start of the next line, which is the same place in
+        // the text.)
+        // (Known from the key or click that took the caret there: asking
+        // the browser here changes where it takes the arrow.)
+        try {
+          const selection = this.win.getSelection()
+          if (this.lineEndWas && selection.isCollapsed && typeof selection.modify === 'function') wrap = this.atWrap(selection)
+        } catch (e) { wrap = null }
+        this.goal = { x: wrap !== null ? wrap.before.right : here.left, broken: false, from: this.caretPlace(end), fromEnd: wrap !== null }
+      }
       const goal = this.goal
+      // (where the caret is drawn before the key: at the end of the line above, when it set out from there)
+      const from = wrap !== null ? wrap.before : here
       // (The browser's column is gone after a change that came before this
       // key. One that comes after it, before the timer below, finds the
       // caret where the browser has put it with its own column.)
@@ -637,8 +658,22 @@ export class TrixBinding {
           try { const now = this.caretRect(); if (now !== null) goal.x = now.left } catch (e) {}
           return
         }
+        // (Set out from a line's end, the up arrow in the first line goes
+        // to the line's start, and that is the column from there on, and
+        // where the next walk begins. Set out from elsewhere the browser
+        // keeps the column it had.)
+        try {
+          const now = this.caretRect()
+          if (goal.fromEnd && now !== null && Math.abs(now.top - from.top) < 2 && Math.abs(now.bottom - from.bottom) < 2 && Math.abs(now.left - from.left) >= 1) {
+            goal.x = now.left
+            goal.from = this.caretPlace()
+            goal.fromEnd = false
+            goal.broken = false
+            return
+          }
+        } catch (e) {}
         if (!lost) return
-        try { if (this.keepColumn(goal.x, here, goal.from)) goal.broken = false } catch (e) {}
+        try { if (this.keepColumn(goal.x, here, goal.from, goal.fromEnd)) goal.broken = false } catch (e) {}
       }, 0)
     }
     this.onGoalEnd = () => { this.goal = null }
@@ -853,7 +888,7 @@ export class TrixBinding {
    * the keys to come. False, with the selection as it was, when that place
    * is gone or has moved, or the line is not reached.
    */
-  walkFrom (from, x, now) {
+  walkFrom (from, x, now, fromEnd = false) {
     const selection = this.element.ownerDocument.defaultView.getSelection()
     if (!from || !selection || typeof selection.modify !== 'function' || selection.rangeCount === 0) return false
     const was = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
@@ -874,6 +909,19 @@ export class TrixBinding {
         if (caret) selection.setBaseAndExtent(start.startContainer, start.startOffset, start.startContainer, start.startOffset)
         else selection.setBaseAndExtent(was[0], was[1], start.startContainer, start.startOffset)
         let at = this.caretRect()
+        if (fromEnd) {
+          // (to the end of the line before, which is the same place: a character back and on to the line's end)
+          const wrap = this.atWrap(selection, true)
+          const place = () => { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? document.rangeFromLocationRange(l) : null; return r ? r.join() : null }
+          const want = place()
+          if (wrap !== null) {
+            // (a selection that begins at this very place is a caret for now)
+            const how = caret || selection.isCollapsed ? 'move' : 'extend'
+            selection.modify(how, 'backward', 'character')
+            selection.modify(how, 'forward', 'lineboundary')
+          }
+          at = wrap !== null && want !== null && place() === want ? { left: x, top: wrap.before.top, bottom: wrap.before.bottom, height: wrap.before.height } : null
+        }
         if (at !== null && Math.abs(at.left - x) < 1) {
           const down = now.top > at.top
           // (Back in the line the user set out from: a line away and
@@ -916,14 +964,14 @@ export class TrixBinding {
    * the line it is in, if it is not there (see onGoalKey). True if the
    * browser has its column back as well (see walkFrom).
    */
-  keepColumn (x, before, from) {
+  keepColumn (x, before, from, fromEnd = false) {
     const now = this.caretRect()
     if (now === null) return false
     // (The browser has not gone to another line: in the first line and the
     // last it goes to the line's start or its end, and that is where the
     // caret belongs.)
     if (before && Math.abs(now.top - before.top) < 2 && Math.abs(now.bottom - before.bottom) < 2) return false
-    if (this.walkFrom(from, x, now)) return true
+    if (this.walkFrom(from, x, now, fromEnd)) return true
     // (Failing that, the place in the line that is nearest the column,
     // which can be a letter away from the browser's: it rounds in a way of
     // its own.)
@@ -1943,7 +1991,10 @@ export class TrixBinding {
       // which Firefox forgets the column of the up and down arrows and
       // scrolls to the caret. There the key that goes to the end of a line
       // is what tells, if nothing was pressed since.)
-      if (focused && !this.composing && domSel.rangeCount > 0 && domSel.isCollapsed && typeof domSel.modify === 'function' && this.element.contains(domSel.anchorNode)) lineEnd = this.atWrap(domSel) !== null && (GECKO.test(win.navigator.userAgent) ? this.lineEndKey : this.atLineEnd(domSel))
+      // (Firefox: the end of a selection the keys move as well)
+      const gecko = GECKO.test(win.navigator.userAgent)
+      if (focused && !this.composing && domSel.rangeCount > 0 && (domSel.isCollapsed || gecko) && typeof domSel.modify === 'function' && this.element.contains(domSel.anchorNode) && this.element.contains(domSel.focusNode)) lineEnd = this.atWrap(domSel, true) !== null && (gecko ? this.lineEndKey : this.atLineEnd(domSel))
+      if (gecko && !domSel.isCollapsed) this.lineEndBegan = false
     } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
@@ -2054,7 +2105,7 @@ export class TrixBinding {
       // (its ends the other way round, if it was not put back from its end to its start)
       if (overBreak) this.placeOverBreak(domSel, backwards && !(this.keySelected || !directionless(win)) ? [overBreak[1], overBreak[0]] : overBreak)
       if (inMark && sel[0] === sel[1]) this.placeInMark(domSel, inMark, sel[0])
-      if (lineEnd && sel[0] === sel[1]) this.placeAtLineEnd(domSel)
+      if (lineEnd) this.placeAtLineEnd(domSel)
     } else if (field && field.element === active && active.isConnected) {
       if (this.element.ownerDocument.activeElement !== active) active.focus({ preventScroll: true })
       try { active.setSelectionRange(Math.min(field.start, active.value.length), Math.min(field.end, active.value.length), field.direction || 'none') } catch (e) {}
@@ -2101,10 +2152,10 @@ export class TrixBinding {
    * letter after it. The two letters' places, or null.
    * @param {Selection} domSel
    */
-  atWrap (domSel) {
+  atWrap (domSel, focus = false) {
     const doc = this.element.ownerDocument
-    const node = domSel.anchorNode
-    const offset = domSel.anchorOffset
+    const node = focus ? domSel.focusNode : domSel.anchorNode
+    const offset = focus ? domSel.focusOffset : domSel.anchorOffset
     const blockOf = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; return (el && el.closest('li, blockquote, pre, h1, div')) || null }
     const block = blockOf(node)
     // (in a block's own text: between two blocks there is no line to be at the end of)
@@ -2177,19 +2228,68 @@ export class TrixBinding {
 
   moveToLineEnd (domSel) {
     try {
-      if (domSel.rangeCount === 0 || !domSel.isCollapsed || this.atWrap(domSel) === null || this.atLineEnd(domSel)) return
-      const node = domSel.anchorNode
-      const offset = domSel.anchorOffset
+      if (domSel.rangeCount === 0 || this.atWrap(domSel, true) === null) return
+      const caret = domSel.isCollapsed
+      if (caret && this.atLineEnd(domSel)) return
+      const was = [domSel.anchorNode, domSel.anchorOffset, domSel.focusNode, domSel.focusOffset]
       const manager = this.controller.selectionManager
       const place = () => {
         const location = manager.createLocationRangeFromDOMRange(domSel.getRangeAt(0))
         const range = location ? this.composition.document.rangeFromLocationRange(location) : null
-        return range && range[0] === range[1] ? range[0] : null
+        return range && (range[0] === range[1]) === caret ? range.join() : null
       }
       const want = place()
-      domSel.modify('move', 'backward', 'character')
-      domSel.modify('move', 'forward', 'lineboundary')
-      if (want === null || !domSel.isCollapsed || place() !== want) domSel.collapse(node, offset)
+      // (the end of a selection that the keys move, when it is not a caret)
+      domSel.modify(caret ? 'move' : 'extend', 'backward', 'character')
+      domSel.modify(caret ? 'move' : 'extend', 'forward', 'lineboundary')
+      if (want === null || domSel.isCollapsed !== caret || place() !== want) domSel.setBaseAndExtent(was[0], was[1], was[2], was[3])
+    } catch (e) {}
+  }
+
+  /**
+   * Firefox: whether the caret (or the end of the selection the keys
+   * move) is at the end of a line that goes on in the next, after this
+   * key. The browser cannot be asked there (see setDocumentRemote), so it
+   * is followed from key to key: the key to the line's end puts it there;
+   * the up and down arrows do when the line they came to is the one that
+   * ends here; the right arrow comes to a line's end before it goes on to
+   * the start of the next, which is the same place in the text, and the
+   * left arrow goes back from that start to the end.
+   */
+  followLineEnd (event) {
+    try {
+      const selection = this.win.getSelection()
+      if (!selection || selection.rangeCount === 0 || !this.element.contains(selection.focusNode)) return
+      const was = { end: this.lineEndWas, began: this.lineEndBegan, caret: selection.isCollapsed, node: selection.focusNode, offset: selection.focusOffset, back: this.selectionRuns() === 'back' }
+      // (which line it is in now: where a line ends, the one before or the one after)
+      const wrap = this.atWrap(selection, true)
+      const rect = wrap !== null ? (was.end ? wrap.before : wrap.after) : this.caretRect()
+      const y = rect ? rect.top : null
+      setTimeout(() => {
+        try {
+          if (this.destroyed) return
+          const now = this.win.getSelection()
+          if (!now || now.rangeCount === 0 || !this.element.contains(now.focusNode)) { this.lineEndKey = false; this.lineEndBegan = false; return }
+          const at = this.atWrap(now, true)
+          const key = event.key
+          const moved = now.focusNode !== was.node || now.focusOffset !== was.offset
+          let end = false
+          if (at !== null && !event.altKey && !event.ctrlKey) {
+            if (key === 'End' || (key === 'ArrowRight' && event.metaKey)) end = true
+            else if (event.metaKey) end = false
+            else if (key === 'ArrowDown') end = y !== null && at.before.top > y + 2
+            else if (key === 'ArrowUp') end = y !== null && Math.abs(at.after.top - y) < 3
+            else if (key === 'ArrowRight' || key === 'ArrowLeft') {
+              const right = key === 'ArrowRight'
+              // (without Shift a selection becomes a caret at its end on that side)
+              if (!event.shiftKey && !was.caret) end = right === !was.back ? was.end : was.began
+              else end = right ? moved : !moved
+            }
+          }
+          this.lineEndKey = end
+          if (now.isCollapsed) this.lineEndBegan = end
+        } catch (e) {}
+      }, 0)
     } catch (e) {}
   }
 
