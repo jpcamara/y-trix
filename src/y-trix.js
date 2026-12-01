@@ -643,8 +643,9 @@ export class TrixBinding {
         this.goal = { x: wrap !== null ? wrap.before.right : here.left, broken: false, from: this.caretPlace(end), fromEnd: wrap !== null }
       }
       const goal = this.goal
-      // (where the caret is drawn before the key: at the end of the line above, when it set out from there)
-      const from = wrap !== null ? wrap.before : here
+      // (where the caret is drawn before the key: at the end of the line above, when it set out from there or an arrow took it there)
+      const from = wrap !== null ? wrap.before : goal.line ? { left: here.left, right: here.right, top: goal.line.top, bottom: goal.line.bottom, height: goal.line.height } : here
+      const down = event.key === 'ArrowDown'
       // (The browser's column is gone after a change that came before this
       // key. One that comes after it, before the timer below, finds the
       // caret where the browser has put it with its own column.)
@@ -658,12 +659,15 @@ export class TrixBinding {
           try { const now = this.caretRect(); if (now !== null) goal.x = now.left } catch (e) {}
           return
         }
+        // (the line the browser took it to: see lineRect)
+        let landed = null
+        try { landed = this.lineRect(this.win.getSelection(), down, from.top); goal.line = landed } catch (e) {}
         // (Set out from a line's end, the up arrow in the first line goes
         // to the line's start, and that is the column from there on, and
         // where the next walk begins. Set out from elsewhere the browser
         // keeps the column it had.)
         try {
-          const now = this.caretRect()
+          const now = landed || this.caretRect()
           if (goal.fromEnd && now !== null && Math.abs(now.top - from.top) < 2 && Math.abs(now.bottom - from.bottom) < 2 && Math.abs(now.left - from.left) >= 1) {
             goal.x = now.left
             goal.from = this.caretPlace()
@@ -673,7 +677,11 @@ export class TrixBinding {
           }
         } catch (e) {}
         if (!lost) return
-        try { if (this.keepColumn(goal.x, here, goal.from, goal.fromEnd)) goal.broken = false } catch (e) {}
+        try {
+          if (this.keepColumn(goal.x, from, goal.from, goal.fromEnd, landed)) goal.broken = false
+          const end = this.caretRect()
+          if (end !== null && landed !== null && goal.line !== null) goal.line = { left: end.left, top: landed.top, bottom: landed.bottom, height: landed.height }
+        } catch (e) {}
       }, 0)
     }
     this.onGoalEnd = () => { this.goal = null }
@@ -880,6 +888,24 @@ export class TrixBinding {
   }
 
   /**
+   * Where the caret (the end of the selection that moves) is drawn after
+   * it was taken a line down or up from the line at `top`. Where a line
+   * ends and its paragraph goes on, the place in the text is in two
+   * lines, and the page only tells of the lower one: it is the upper one
+   * when that is the next line on the way.
+   */
+  lineRect (selection, down, top) {
+    const rect = this.caretRect()
+    if (rect === null) return null
+    let wrap = null
+    try { wrap = this.atWrap(selection, true) } catch (e) {}
+    if (wrap === null) return rect
+    const upper = down ? wrap.before.top > top + 1 : !(wrap.after.top < top - 1)
+    const line = upper ? wrap.before : wrap.after
+    return { left: upper ? wrap.before.right : rect.left, top: line.top, bottom: line.bottom, height: line.height }
+  }
+
+  /**
    * The browser's own way to the line the caret is in now, gone again from
    * where the user set out with the arrows (`from`, where the caret was
    * `x` across): the caret is put there and taken a line at a time, as the
@@ -905,23 +931,26 @@ export class TrixBinding {
         // (Taken away first: set to what it already is, the selection
         // counts as unchanged, and the browser goes on with the column it
         // took for the key, which is the wrong one.)
-        selection.removeAllRanges()
-        if (caret) selection.setBaseAndExtent(start.startContainer, start.startOffset, start.startContainer, start.startOffset)
-        else selection.setBaseAndExtent(was[0], was[1], start.startContainer, start.startOffset)
-        let at = this.caretRect()
-        if (fromEnd) {
-          // (to the end of the line before, which is the same place: a character back and on to the line's end)
-          const wrap = this.atWrap(selection, true)
-          const place = () => { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? document.rangeFromLocationRange(l) : null; return r ? r.join() : null }
+        // (the caret at where the walk begins; set out from a line's end, at the end of the line before, which is the same place: a character back and on to the line's end)
+        const place = () => { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? document.rangeFromLocationRange(l) : null; return r ? r.join() : null }
+        let wrap = null
+        const begin = () => {
+          selection.removeAllRanges()
+          if (caret) selection.setBaseAndExtent(start.startContainer, start.startOffset, start.startContainer, start.startOffset)
+          else selection.setBaseAndExtent(was[0], was[1], start.startContainer, start.startOffset)
+          if (!fromEnd) return true
+          wrap = this.atWrap(selection, true)
           const want = place()
-          if (wrap !== null) {
-            // (a selection that begins at this very place is a caret for now)
-            const how = caret || selection.isCollapsed ? 'move' : 'extend'
-            selection.modify(how, 'backward', 'character')
-            selection.modify(how, 'forward', 'lineboundary')
-          }
-          at = wrap !== null && want !== null && place() === want ? { left: x, top: wrap.before.top, bottom: wrap.before.bottom, height: wrap.before.height } : null
+          if (wrap === null || want === null) return false
+          // (a selection that begins at this very place is a caret for now)
+          const how = caret || selection.isCollapsed ? 'move' : 'extend'
+          selection.modify(how, 'backward', 'character')
+          selection.modify(how, 'forward', 'lineboundary')
+          return place() === want
         }
+        const begun = begin()
+        let at = !begun ? null : fromEnd ? { left: x, top: wrap.before.top, bottom: wrap.before.bottom, height: wrap.before.height } : this.caretRect()
+        const origin = begun ? place() : null
         if (at !== null && Math.abs(at.left - x) < 1) {
           const down = now.top > at.top
           // (Back in the line the user set out from: a line away and
@@ -930,21 +959,25 @@ export class TrixBinding {
           if (Math.abs(at.top - now.top) < 2) {
             for (const first of ['forward', 'backward']) {
               selection.modify(caret ? 'move' : 'extend', first, 'line')
-              const away = this.caretRect()
+              const away = this.lineRect(selection, first === 'forward', at.top)
               if (away === null) break
               if (Math.abs(away.top - at.top) < 2) continue
               selection.modify(caret ? 'move' : 'extend', first === 'forward' ? 'backward' : 'forward', 'line')
-              const back = this.caretRect()
+              const back = this.lineRect(selection, first !== 'forward', away.top)
               reached = back !== null && Math.abs(back.top - now.top) < 2
               break
             }
+            // (Set out from a line's end, Safari does not come back to
+            // it: it is put there again. Chromium comes back a letter
+            // short of it, with the keys as well.)
+            if (fromEnd && !/Chrom(e|ium)\//.test(view.navigator.userAgent) && (!reached || place() !== origin)) reached = begin()
             if (!reached) at = null
           }
           for (let lines = 0; lines < 80 && !reached && at !== null; lines++) {
             if (Math.abs(at.top - now.top) < 2) { reached = true; break }
             if (down ? at.top > now.top : at.top < now.top) break
             selection.modify(caret ? 'move' : 'extend', down ? 'forward' : 'backward', 'line')
-            const next = this.caretRect()
+            const next = this.lineRect(selection, down, at.top)
             if (next === null || Math.abs(next.top - at.top) < 1) break
             at = next
           }
@@ -964,8 +997,8 @@ export class TrixBinding {
    * the line it is in, if it is not there (see onGoalKey). True if the
    * browser has its column back as well (see walkFrom).
    */
-  keepColumn (x, before, from, fromEnd = false) {
-    const now = this.caretRect()
+  keepColumn (x, before, from, fromEnd = false, landed = null) {
+    const now = landed || this.caretRect()
     if (now === null) return false
     // (The browser has not gone to another line: in the first line and the
     // last it goes to the line's start or its end, and that is where the
@@ -2031,7 +2064,7 @@ export class TrixBinding {
       try { if (end > frozen[0]) document = document.addAttributeAtRange(FROZEN, true, [frozen[0], end]) } catch (e) {}
     }
     const spaces = focused ? this.spacesAtBreaks() : null
-    if (this.goal !== null) this.goal.broken = true
+    if (this.goal !== null) { this.goal.broken = true; this.goal.line = null }
     if (focused && this.picked && this.picked.base !== null) this.picked.lost = true
     this.applyingRemote = true
     // (noted first: Trix can render, and run its filters, inside setDocument)
@@ -2106,6 +2139,10 @@ export class TrixBinding {
       if (overBreak) this.placeOverBreak(domSel, backwards && !(this.keySelected || !directionless(win)) ? [overBreak[1], overBreak[0]] : overBreak)
       if (inMark && sel[0] === sel[1]) this.placeInMark(domSel, inMark, sel[0])
       if (lineEnd) this.placeAtLineEnd(domSel)
+      // (the line the caret is in for the arrows: the upper one, at the end of a line. See lineRect.)
+      if (lineEnd && this.goal !== null) {
+        try { const wrap = domSel.rangeCount > 0 ? this.atWrap(domSel, true) : null; if (wrap !== null) this.goal.line = wrap.before } catch (e) {}
+      }
     } else if (field && field.element === active && active.isConnected) {
       if (this.element.ownerDocument.activeElement !== active) active.focus({ preventScroll: true })
       try { active.setSelectionRange(Math.min(field.start, active.value.length), Math.min(field.end, active.value.length), field.direction || 'none') } catch (e) {}
