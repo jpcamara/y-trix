@@ -67,3 +67,50 @@ test('trix: Shift and a click after a double click select the same after someone
   }
   expect(wrong).toEqual([])
 })
+
+// A paragraph picked with a triple click: Shift and a click then go on by
+// paragraphs (Chromium and Safari; Firefox by letters), and on a Mac the
+// selection has no direction for the Shift and arrow that follows. (Left
+// out in Safari: a click before the paragraph or in it, where Safari also
+// takes the other end a paragraph on.)
+test('trix: Shift and a click or an arrow after a triple click select the same after someone else\'s change as without it', async ({ page, browserName }) => {
+  test.setTimeout(600000)
+  await open(page)
+  await docJSON(page, 0)
+  const wrong = []
+  for (const then of [{ click: 'gamma' }, { click: 'third' }, { click: 'words' }, { keys: ['Shift+ArrowLeft'] }, { keys: ['Shift+ArrowRight'] }, { keys: ['Shift+ArrowDown'] }, { keys: ['Shift+ArrowUp'] }, { keys: ['ArrowRight', 'x'] }, { keys: ['ArrowLeft', 'x'] }, { keys: ['x'] }, { keys: ['Backspace', 'x'] }]) {
+    if (browserName === 'webkit' && then.click && then.click !== 'third') continue
+    const results = []
+    for (const timed of [false, true]) {
+      await page.evaluate(async () => {
+        const [a, b] = window.ytDemo.peers
+        a.element.focus()
+        a.editor.loadHTML('<div>Alpha beta gamma delta epsilon zeta</div><div>second line, with words; more-words here</div><div>third line of text here</div><h1>GUARD</h1><div>remote part word</div>')
+        window.ytDemo.syncAll()
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        window.inject = () => { const y = b.doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() }
+      })
+      const point = (word) => page.evaluate((word) => { const editor = window.ytDemo.peers[0].editor; const r = editor.getClientRectAtPosition(editor.getDocument().toString().indexOf(word) + 2); return { x: r.left + 1, y: r.top + r.height / 2 } }, word)
+      const state = () => page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + ' ' + JSON.stringify(window.getSelection().toString()))
+      const first = await point('with')
+      await page.mouse.click(first.x, first.y, { clickCount: 3 })
+      await page.waitForTimeout(300)
+      if (timed) { await page.evaluate(() => window.inject()); await page.waitForTimeout(80) }
+      const trail = []
+      if (then.click) {
+        const p = await point(then.click)
+        await page.keyboard.down('Shift')
+        await page.mouse.click(p.x, p.y)
+        await page.keyboard.up('Shift')
+        await page.waitForTimeout(300)
+        trail.push(await state())
+      } else {
+        for (const key of then.keys) { await page.keyboard.press(key); await page.waitForTimeout(80); trail.push(await state()) }
+      }
+      trail.push(await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getDocument().toString().slice(0, 100))))
+      results.push(trail.join(' | '))
+    }
+    if (results[0] !== results[1]) wrong.push(`${JSON.stringify(then)}\n   got  ${results[1]}\n   late ${results[0]}`)
+  }
+  expect(wrong).toEqual([])
+})

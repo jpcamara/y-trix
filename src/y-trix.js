@@ -493,7 +493,8 @@ export class TrixBinding {
       }
       if (event.button !== 0) return
       if (event.type === 'mousedown') {
-        if (!event.shiftKey) this.picked = event.detail === 2 ? { base: null, lost: false, more: false } : null
+        // (a triple click picks the paragraph, and Shift and a click then go on by paragraphs)
+        if (!event.shiftKey) this.picked = event.detail === 2 || event.detail === 3 ? { base: null, lost: false, more: false, lines: event.detail === 3 } : null
         else if (this.picked !== null) this.picked.more = true
         return
       }
@@ -987,7 +988,14 @@ export class TrixBinding {
       order.setStart(domSel.focusNode, domSel.focusOffset)
       order.setEnd(domSel.anchorNode, domSel.anchorOffset)
       const back = !order.collapsed
-      const focus = back ? (words ? word(now[0])[0] : now[0]) : (words ? word(now[1])[1] : now[1])
+      // (after a triple click: the paragraph it is in)
+      const line = (at) => {
+        const from = string.lastIndexOf('\n', at - 1) + 1
+        const to = string.indexOf('\n', at)
+        return [from, to < 0 ? string.length : to]
+      }
+      const part = picked.lines ? line : word
+      const focus = back ? (words ? part(now[0])[0] : now[0]) : (words ? part(now[1])[1] : now[1])
       // (kept: the double clicked word and from it to the click, wherever the browser began this time)
       // (Firefox from the word's start to a click inside it or after it, and from its end to one before it)
       const range = gecko ? (focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, now[1]] : [now[0], focus]
@@ -1001,6 +1009,8 @@ export class TrixBinding {
         const r = domSel.getRangeAt(0)
         domSel.setBaseAndExtent(r.endContainer, r.endOffset, r.startContainer, r.startOffset)
       }
+      // (a paragraph is picked with the break after it: see placeOverBreak)
+      if (picked.lines && words && !keep) this.placeOverBreak(domSel, [false, true])
     } catch (e) {}
   }
 
@@ -2304,7 +2314,19 @@ export class TrixBinding {
         ends[k] = [next, 0]
         changed = true
       }
-      if (changed) domSel.setBaseAndExtent(ends[0][0], ends[0][1], ends[1][0], ends[1][1])
+      if (!changed) return
+      // (One made with the mouse, a paragraph picked with a triple click,
+      // has no direction on a Mac: as a bare range, or the next Shift and
+      // left arrow gave up the break at its end, where it should have
+      // taken in a letter before its start.)
+      if (!this.keySelected && directionless(this.element.ownerDocument.defaultView)) {
+        const range = this.element.ownerDocument.createRange()
+        range.setStart(ends[0][0], ends[0][1])
+        range.setEnd(ends[1][0], ends[1][1])
+        if (range.collapsed) { range.setStart(ends[1][0], ends[1][1]); range.setEnd(ends[0][0], ends[0][1]) }
+        domSel.removeAllRanges()
+        domSel.addRange(range)
+      } else domSel.setBaseAndExtent(ends[0][0], ends[0][1], ends[1][0], ends[1][1])
     } catch (e) {}
   }
 
