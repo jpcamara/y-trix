@@ -665,6 +665,9 @@ export class TrixBinding {
       // (where the caret is drawn before the key: at the end of the line above, when it set out from there or an arrow took it there)
       const from = wrap !== null ? wrap.before : goal.line ? { left: here.left, right: here.right, top: goal.line.top, bottom: goal.line.bottom, height: goal.line.height } : here
       const down = event.key === 'ArrowDown'
+      // (where the selection began, if something is selected)
+      let began = null
+      try { const sel = this.win.getSelection(); if (sel && sel.rangeCount > 0 && !sel.isCollapsed) began = [sel.anchorNode, sel.anchorOffset] } catch (e) {}
       // (The browser's column is gone after a change that came before this
       // key. One that comes after it, before the timer below, finds the
       // caret where the browser has put it with its own column.)
@@ -698,7 +701,10 @@ export class TrixBinding {
         } catch (e) {}
         if (!lost) return
         try {
-          if (this.keepColumn(goal.x, from, goal.from, goal.fromEnd, landed, !!event.shiftKey)) goal.broken = false
+          // (Shift and the arrow took the end of a selection to the place it began at: still a selection for the walk, from that place)
+          const sel = this.win.getSelection()
+          const met = !!event.shiftKey && began !== null && !!sel && sel.isCollapsed && sel.anchorNode === began[0] && sel.anchorOffset === began[1]
+          if (this.keepColumn(goal.x, from, goal.from, goal.fromEnd, landed, met)) goal.broken = false
           const end = this.caretRect()
           if (end !== null && landed !== null && goal.line !== null) goal.line = { left: end.left, top: landed.top, bottom: landed.bottom, height: landed.height }
         } catch (e) {}
@@ -945,8 +951,10 @@ export class TrixBinding {
     // the walk passes the place the selection began at.)
     // (`extend`: the key was pressed with Shift. The selection can be a
     // caret all the same, where the browser took its end to the place it
-    // began at, and is walked as a selection from there.)
-    const selecting = extend === null ? !selection.isCollapsed : extend
+    // began at, and is walked as a selection from there. Something
+    // selected is never walked as a caret, whatever the key was: by now
+    // it can be another selection than the key left.)
+    const selecting = !selection.isCollapsed || extend === true
     const alone = selecting && fromEnd && !/Chrom(e|ium)\//.test(view.navigator.userAgent)
     const caret = !selecting || alone
     // (the page is not to scroll to where the walk begins)
@@ -1130,9 +1138,11 @@ export class TrixBinding {
       // (Safari, with a click inside a word before the one that was
       // picked: the end that was not clicked takes in the space or mark
       // after it as well, or at the end of a paragraph the break)
-      const safari = words && !keep && !picked.lines && !/Chrom(e|ium)\//.test(view.navigator.userAgent) && back && focus !== now[0]
-      const atBreak = safari && (now[1] >= string.length || string[now[1]] === '\n')
-      const far = safari && !atBreak ? Math.max(now[1], word(now[1])[1]) : now[1]
+      // (so does WebKit off the Mac, where the word that was picked stays selected)
+      const safari = words && !picked.lines && !/Chrom(e|ium)\//.test(view.navigator.userAgent) && back && focus !== now[0]
+      const end = keep ? Math.max(base[1], now[1]) : now[1]
+      const atBreak = safari && (end >= string.length || string[end] === '\n')
+      const far = safari && !atBreak ? Math.max(end, word(end)[1]) : end
       // (kept: the double clicked word and from it to the click, wherever the browser began this time)
       // (Firefox from the word's start to a click inside it or after it, and from its end to one before it)
       // (Firefox only where the click or key went past the word's far end:
@@ -1146,7 +1156,7 @@ export class TrixBinding {
       const past = inside || (focus < base[0] && picked.was !== 'back') || (focus > base[1] && picked.was === 'back')
       // (where the selection began before the click or key)
       const began = picked.from ? (picked.was === 'back' ? picked.from[1] : picked.from[0]) : base[0]
-      const range = gecko ? (!past ? [Math.min(began, focus), Math.max(began, focus)] : focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, far] : [now[0], focus]
+      const range = gecko ? (!past ? [Math.min(began, focus), Math.max(began, focus)] : focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), back ? Math.max(far, focus) : Math.max(base[1], focus)] : back ? [focus, far] : [now[0], focus]
       if (range[0] === now[0] && range[1] === now[1] && !(gecko && !key) && !atBreak) return
       this.editor.setSelectedRange(range)
       // (From its end to its start where the browser goes by the end the
@@ -1159,7 +1169,7 @@ export class TrixBinding {
       }
       // (a paragraph is picked with the break after it: see placeOverBreak)
       if (picked.lines && words) this.placeOverBreak(domSel, keep && focus < base[0] ? [true, false] : [false, true])
-      else if (atBreak) this.placeOverBreak(domSel, [false, true])
+      else if (atBreak) this.placeOverBreak(domSel, keep && focus < base[0] ? [true, false] : [false, true])
     } catch (e) {}
   }
 
