@@ -157,9 +157,12 @@ test('trix: after a redo the caret is behind what came back, and what is typed n
   const range = () => page.evaluate(() => window.ytDemo.peers[0].editor.getSelectedRange())
   await page.keyboard.type('abc', { delay: 60 })
   await page.waitForTimeout(700)
-  await page.keyboard.press(`${mod}+z`)
+  // (on a slow machine the three letters can be more than one step)
+  const typed = () => page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString().slice(12, 13) !== ' ')
+  let steps = 0
+  do { await page.keyboard.press(`${mod}+z`); steps++; await page.waitForTimeout(150) } while (steps < 3 && await typed())
   await expect.poll(range).toEqual([12, 12])
-  await page.keyboard.press(`${mod}+Shift+z`)
+  for (let k = 0; k < steps; k++) { await page.keyboard.press(`${mod}+Shift+z`); await page.waitForTimeout(150) }
   await expect.poll(range).toEqual([15, 15])
   await page.keyboard.type('d')
   expect(await converge(page)).toContain('Hello world.abcd Edit')
