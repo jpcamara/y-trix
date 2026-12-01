@@ -6,8 +6,11 @@
 // with it between the double click and the Shift and click, and has to
 // select the same. PICK_ALL=1 runs every pair of words and place in them.
 //
-// Safari is only tried going forwards in one line: elsewhere it also moves
-// the end that was not clicked, by a space or a mark, in a way of its own.
+// Safari also takes in the space or mark after the word that was picked,
+// or the break at the end of its paragraph, when the click is inside a
+// word before it; the binding does too. After a click at the edge of a
+// word Safari does that at the next Shift and arrow, which is left as it
+// is and not compared for two of the pairs.
 import { test, expect } from '@playwright/test'
 import { open, docJSON } from './helpers.js'
 const HTML = '<div>Alpha beta gamma delta epsilon zeta</div><div>second line, with words; more-words here</div><h1>GUARD</h1><div>remote part word</div>'
@@ -23,7 +26,6 @@ test('trix: Shift and a click after a double click select the same after someone
   await docJSON(page, 0)
   const wrong = []
   for (const [from, to, letter, part] of CASES) {
-    if (browserName === 'webkit' && to !== 'epsilon') continue
     const results = []
     for (const timed of [false, true]) {
       await page.evaluate(async ({ HTML }) => {
@@ -61,7 +63,9 @@ test('trix: Shift and a click after a double click select the same after someone
       // (and which end the keys then move)
       await page.keyboard.press(to === 'Alpha' || to === 'beta' ? 'Shift+ArrowDown' : 'Shift+ArrowLeft')
       await page.waitForTimeout(80)
-      results.push(one + ' | ' + two + ' | ' + await selected())
+      // (Safari, after a click at the edge of a word before the one picked: the Shift and arrow that follows is not compared, see above)
+      const last = await selected()
+      results.push(browserName === 'webkit' && ((from === 'gamma' && to === 'gamma') || (from === 'here' && to === 'words')) ? one : one + ' | ' + two + ' | ' + last)
     }
     if (results[0] !== results[1]) wrong.push(`${from} -> ${to} ${letter} ${part}\n   got  ${results[1]}\n   late ${results[0]}`)
   }

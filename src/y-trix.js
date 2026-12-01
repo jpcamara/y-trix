@@ -1123,6 +1123,12 @@ export class TrixBinding {
       }
       const part = picked.lines ? line : word
       const focus = back ? (words ? part(now[0])[0] : now[0]) : (words ? part(now[1])[1] : now[1])
+      // (Safari, with a click inside a word before the one that was
+      // picked: the end that was not clicked takes in the space or mark
+      // after it as well, or at the end of a paragraph the break)
+      const safari = words && !keep && !picked.lines && !/Chrom(e|ium)\//.test(view.navigator.userAgent) && back && focus !== now[0]
+      const atBreak = safari && (now[1] >= string.length || string[now[1]] === '\n')
+      const far = safari && !atBreak ? Math.max(now[1], word(now[1])[1]) : now[1]
       // (kept: the double clicked word and from it to the click, wherever the browser began this time)
       // (Firefox from the word's start to a click inside it or after it, and from its end to one before it)
       // (Firefox only where the click or key went past the word's far end:
@@ -1136,8 +1142,8 @@ export class TrixBinding {
       const past = inside || (focus < base[0] && picked.was !== 'back') || (focus > base[1] && picked.was === 'back')
       // (where the selection began before the click or key)
       const began = picked.from ? (picked.was === 'back' ? picked.from[1] : picked.from[0]) : base[0]
-      const range = gecko ? (!past ? [Math.min(began, focus), Math.max(began, focus)] : focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, now[1]] : [now[0], focus]
-      if (range[0] === now[0] && range[1] === now[1] && !(gecko && !key)) return
+      const range = gecko ? (!past ? [Math.min(began, focus), Math.max(began, focus)] : focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, far] : [now[0], focus]
+      if (range[0] === now[0] && range[1] === now[1] && !(gecko && !key) && !atBreak) return
       this.editor.setSelectedRange(range)
       // (From its end to its start where the browser goes by the end the
       // selection was begun at. On a Mac, Chromium and Safari have a
@@ -1149,6 +1155,7 @@ export class TrixBinding {
       }
       // (a paragraph is picked with the break after it: see placeOverBreak)
       if (picked.lines && words) this.placeOverBreak(domSel, keep && focus < base[0] ? [true, false] : [false, true])
+      else if (atBreak) this.placeOverBreak(domSel, [false, true])
     } catch (e) {}
   }
 
