@@ -118,7 +118,10 @@ two things the browser remembers about a selection and forgets when the
 editor is drawn again: the column of the up and down arrows
 (`COLUMN_SEEDS=1,2,3 COLUMN_ROUNDS=30`), and the word a double click
 picked, which a Shift and click goes on from (`PICK_ALL=1` for every
-pair of words).
+pair of words). `tests/wrap.spec.js` does it for the end of a line in a
+paragraph that goes on in the next: lists of keys from there, and keys
+at random (`WRAP_SEEDS=1,2,3 WRAP_ROUNDS=40`, `WRAP_ALL=1`); its header
+names what is left out and the seeds known to differ.
 
 `tests/drag.spec.js` drags a word to another block with the real mouse
 while somebody else types around it, in it and where it is going, or

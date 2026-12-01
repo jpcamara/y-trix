@@ -129,7 +129,14 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   line the caret goes to the line's start or end. If the place the user
   set out from is gone or has moved across, the caret is put at the
   nearest place to the column in its line, which can be a letter away
-  from the browser's own choice. `tests/column.spec.js` walks at random
+  from the browser's own choice. A walk that set out from the end of a
+  line that goes on in the next begins at that end again and not at the
+  start of the next line, and where a line ends the binding works out
+  which of the two lines the caret is in from the line it came from
+  (`lineRect`): the page only tells of the lower one. A key that moves
+  nothing, the left arrow at the very start or End at a line's end,
+  leaves the column as it is, as the browser does.
+  `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block
   selected where the binding leaves a caret (`COLUMN_SEEDS=23
@@ -146,11 +153,18 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   nothing there), and afterwards, if the caret is at the start of a line,
   takes it a character back and to the line's end from there (`atLineEnd`,
   `placeAtLineEnd`). In Firefox the asking itself loses the column of the
-  up and down arrows, so there the End key is what tells, if no other key
-  or click came since, or a click that was beside the upper of the two
-  lines: a caret that the arrows put at the end of such a line is at the
-  start of the next line after someone else's change. So is, in Firefox,
-  the moving end of a selection made with Shift and End.
+  up and down arrows, so there the line's end is followed from key to key
+  (`followLineEnd`): End puts the caret there, as does a click beside the
+  upper of the two lines; the up and down arrows do when the line they
+  came to is the one that ends there; the right arrow comes to a line's
+  end before it goes on to the start of the next, and the left arrow
+  goes back from that start to the end. The moving end of a selection
+  made with Shift and the keys is followed and put back the same way.
+  Left as it is in Firefox: putting the caret back at a line's end makes
+  the line's end its column, so after the arrows had come to a line's
+  end that is short of their column, the next line is entered a few
+  letters to the left. `tests/wrap.spec.js` runs lists of keys, and keys
+  at random, with and without a change in the middle.
 - A word selected with a double click, and Shift and a click after it:
   the browser goes on from the word that was clicked (Chromium and Safari
   by whole words, Firefox by letters with that word kept). It forgets
@@ -162,14 +176,16 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   clicked can come out a space or a mark short: Safari moves that end
   too, by a rule of its own. Off the Mac the rule is taken to be the one
   Firefox has there (the word stays selected), and is not tested.
+  Firefox also selects from the word for a key with Shift that goes a
+  page on or to an end of the document (the up arrow in the first line
+  does), and for neither a click nor such a key when the caret was moved
+  since and the click or key is on the side the selection already runs
+  to; the binding does the same.
   A paragraph picked with a triple click is remembered the same way, and
   Shift and a click then go on by paragraphs (in Safari the other end can
   again come out short, by a paragraph).
   The word is forgotten, as the browser forgets it, at the user's next
   key or change (Firefox keeps it through keys that only move the caret).
-  Known in Firefox: after a double click on a word in the first line,
-  Shift and the up arrow selects from the start of the line to the end of
-  the word, and after someone else's change to the start of the word.
 - Undo and redo put the caret where Trix alone does: an undo where the
   selection was before the step (which Trix tells of just before it
   changes anything), a redo behind what it brought back.
