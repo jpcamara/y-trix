@@ -161,6 +161,9 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   clicked can come out a space or a mark short: Safari moves that end
   too, by a rule of its own. Off the Mac the rule is taken to be the one
   Firefox has there (the word stays selected), and is not tested.
+  A paragraph picked with a triple click is remembered the same way, and
+  Shift and a click then go on by paragraphs (in Safari the other end can
+  again come out short, by a paragraph).
   The word is forgotten, as the browser forgets it, at the user's next
   key or change (Firefox keeps it through keys that only move the caret).
   Known in Firefox: after a double click on a word in the first line,
