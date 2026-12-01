@@ -9,9 +9,7 @@
 // (Trix does not always make the same of the same keys) is left out.
 // ORDER_SEEDS=1,2,3 ORDER_ROUNDS=8 pick the runs.
 //
-// Left out: Shift and a click after a double click (the browser goes on by
-// words from the word that was clicked, which it forgets when the
-// selection is put back after a change), undo and redo (Trix alone ends its undo steps now here, now
+// Left out: Shift and a click after a double click (see tests/pick.spec.js), undo and redo (Trix alone ends its undo steps now here, now
 // there, for the same keys), the up and down arrows (the column the
 // binding keeps for them after a change can be a letter off: see
 // docs/how-it-works.md), and Tab, which outside a list leaves the editor.

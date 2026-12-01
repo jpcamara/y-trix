@@ -117,19 +117,34 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   out in and returns to it after a short line, and forgets it when a
   script sets the selection, which every render by Trix does. After
   someone else's change the caret came down from a short line at that
-  line's end (Chromium and Safari). The binding remembers the column for
-  as long as the user goes on pressing the two keys, and after a remote
-  change it moves the caret, once the browser has taken it a line up or
-  down, to that column of the line.
-  Not where the browser has not lost anything: in the first and the last
-  line, where the caret goes to the line's start or end, and for a key
-  pressed before the change came. The place it picks can be a letter away
-  from the one the browser would have picked, which rounds in a way of its
-  own (about one walk in twenty through lines of different sizes).
+  line's end (Chromium and Safari; Firefox keeps its column, and is left
+  alone). The binding remembers where the user set out, for as long as
+  they go on pressing the two keys. At the first of them after a remote
+  change, once the browser has taken the caret a line up or down, it
+  puts the caret back where the user set out and has the browser go from
+  there to that line, a line at a time (`walkFrom`). That leaves the
+  caret where the browser would have put it, rounded its own way, and the
+  browser has its column again for the keys that follow.
+  Not where the browser has not left the line: in the first and the last
+  line the caret goes to the line's start or end. If the place the user
+  set out from is gone or has moved across, the caret is put at the
+  nearest place to the column in its line, which can be a letter away
+  from the browser's own choice. `tests/column.spec.js` walks at random
+  and compares with the same walk without the change. Known there:
+  Safari, once in some hundreds of walks, has the break before a block
+  selected where the binding leaves a caret (`COLUMN_SEEDS=23
+  COLUMN_ROUNDS=30`).
 - A word selected with a double click, and Shift and a click after it:
-  the browser goes on by whole words from the word that was clicked. It
-  forgets that when the selection is put back after someone else's change,
-  and the Shift and click then selects up to the letter that was clicked.
+  the browser goes on from the word that was clicked (Chromium and Safari
+  by whole words, Firefox by letters with that word kept). It forgets
+  that when the selection is put back after someone else's change, and
+  the Shift and click then selected from the wrong end, up to the letter
+  that was clicked. The binding remembers the word, and after such a
+  change makes of the click what the browser would have (`extendByWords`;
+  `tests/pick.spec.js` compares the two). In Safari the end that was not
+  clicked can come out a space or a mark short: Safari moves that end
+  too, by a rule of its own. Off the Mac the rule is taken to be the one
+  Firefox has there (the word stays selected), and is not tested.
 - Undo and redo put the caret where Trix alone does: an undo where the
   selection was before the step (which Trix tells of just before it
   changes anything), a redo behind what it brought back.

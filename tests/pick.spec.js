@@ -1,0 +1,71 @@
+// A word selected with a double click, then Shift and a click somewhere
+// else: the browser goes on from that word (Chromium and Safari by whole
+// words, Firefox by letters), which it forgets when the selection is put
+// back after someone else's change. The binding does it then (see onPick in
+// src/y-trix.js). Each case is run with the change after everything and
+// with it between the double click and the Shift and click, and has to
+// select the same. PICK_ALL=1 runs every pair of words and place in them.
+//
+// Safari is only tried going forwards in one line: elsewhere it also moves
+// the end that was not clicked, by a space or a mark, in a way of its own.
+import { test, expect } from '@playwright/test'
+import { open, docJSON } from './helpers.js'
+const HTML = '<div>Alpha beta gamma delta epsilon zeta</div><div>second line, with words; more-words here</div><h1>GUARD</h1><div>remote part word</div>'
+// [the word double clicked, the word clicked with Shift, the letter of it (from its start, 'last', or 'after' it), how far across that letter]
+const PLACES = [[0, 0.2], [0, 0.8], [2, 0.5], [-1, 0.2], [-1, 0.8], ['last', 0.2], ['last', 0.8], ['after', 0.3], ['after', 0.8]]
+const PAIRS = [['gamma', 'epsilon'], ['gamma', 'Alpha'], ['delta', 'words'], ['with', 'beta'], ['gamma', 'gamma'], ['beta', 'more'], ['here', 'words']]
+const CASES = process.env.PICK_ALL
+  ? PAIRS.flatMap(([from, to]) => PLACES.map(([letter, part]) => [from, to, to === 'Alpha' && letter === -1 ? 1 : letter, part]))
+  : [['gamma', 'epsilon', 2, 0.5], ['gamma', 'epsilon', -1, 0.2], ['gamma', 'Alpha', 2, 0.5], ['delta', 'words', 'last', 0.8], ['with', 'beta', 0, 0.8], ['gamma', 'gamma', 2, 0.5]]
+test('trix: Shift and a click after a double click select the same after someone else\'s change as without it', async ({ page, browserName }) => {
+  test.setTimeout(600000)
+  await open(page)
+  await docJSON(page, 0)
+  const wrong = []
+  for (const [from, to, letter, part] of CASES) {
+    if (browserName === 'webkit' && to !== 'epsilon') continue
+    const results = []
+    for (const timed of [false, true]) {
+      await page.evaluate(async ({ HTML }) => {
+        const [a, b] = window.ytDemo.peers
+        a.element.focus()
+        a.editor.loadHTML(HTML)
+        window.ytDemo.syncAll()
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        window.inject = () => { const y = b.doc.getText('trix'); y.insert(y.toString().indexOf('remote pa') + 9, 'RR'); window.ytDemo.syncAll() }
+      }, { HTML })
+      const point = (word, letter, part) => page.evaluate(({ word, letter, part }) => {
+        const editor = window.ytDemo.peers[0].editor
+        const at = editor.getDocument().toString().indexOf(word) + (letter === 'last' ? word.length - 1 : letter === 'after' ? word.length : letter)
+        const a = editor.getClientRectAtPosition(at)
+        const b = editor.getClientRectAtPosition(at + 1)
+        return { x: a.left + (b.left - a.left) * part, y: a.top + a.height / 2 }
+      }, { word, letter, part })
+      const shiftClick = async (p) => {
+        await page.keyboard.down('Shift')
+        await page.mouse.click(p.x, p.y)
+        await page.keyboard.up('Shift')
+        // (Trix does not follow the selection for a fifth of a second after a click)
+        await page.waitForTimeout(300)
+      }
+      const selected = () => page.evaluate(() => {
+        const s = window.getSelection()
+        const order = document.createRange()
+        order.setStart(s.focusNode, s.focusOffset)
+        order.setEnd(s.anchorNode, s.anchorOffset)
+        return JSON.stringify(s.toString()) + ' ' + JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + (order.collapsed ? ' forwards' : ' backwards')
+      })
+      const first = await point(from, 1, 0.5)
+      await page.mouse.dblclick(first.x, first.y)
+      await page.waitForTimeout(300)
+      if (timed) { await page.evaluate(() => window.inject()); await page.waitForTimeout(80) }
+      await shiftClick(await point(to, letter, part))
+      const one = await selected()
+      // (and a second one, which goes on from the same word)
+      if (browserName !== 'webkit') await shiftClick(await point('zeta', 1, 0.5))
+      results.push(one + ' | ' + await selected())
+    }
+    if (results[0] !== results[1]) wrong.push(`${from} -> ${to} ${letter} ${part}\n   got  ${results[1]}\n   late ${results[0]}`)
+  }
+  expect(wrong).toEqual([])
+})

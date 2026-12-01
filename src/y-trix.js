@@ -63,6 +63,8 @@ const uploadDone = (had, now) => had.url === undefined && had.href === undefined
 // the range as fixed positions. That is one editor's selection, not
 // content: `frozen` is never written to Y and never taken from it.
 const FROZEN = 'frozen'
+// (Firefox, which goes its own way with the mouse and the arrows: see extendByWords and onGoalKey)
+const GECKO = /\bGecko\/\d/
 
 // Elements that hold several blocks (see scrollAnchors).
 const SCROLL_CONTAINERS = new Set(['UL', 'OL', 'LI', 'BLOCKQUOTE'])
@@ -466,6 +468,42 @@ export class TrixBinding {
       setTimeout(show, 0)
     }
     this.onMouseMove = (event) => { if (this.pressed && event.buttons === 0) this.onMouseUp() }
+    // A word picked with a double click: Shift and a click after it go on
+    // by whole words, from that word, which the browser remembers. It
+    // forgets when the selection is put back after someone else's change,
+    // and the Shift and click then stopped at the letter that was clicked.
+    // The binding remembers the word too, and after such a change takes
+    // the selection on to the end of the word that was clicked itself.
+    this.picked = null
+    this.onPick = (event) => {
+      if (this.destroyed) return
+      if (event.type === 'blur') { this.picked = null; return }
+      if (event.type === 'keydown') {
+        if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') this.picked = null
+        return
+      }
+      if (event.button !== 0) return
+      if (event.type === 'mousedown') {
+        if (!event.shiftKey) this.picked = event.detail === 2 ? { base: null, lost: false, more: false } : null
+        else if (this.picked !== null) this.picked.more = true
+        return
+      }
+      const picked = this.picked
+      if (picked === null) return
+      if (picked.base === null) {
+        const range = this.safeSelectedRange()
+        picked.base = range && range[0] < range[1] ? this.selectionToRelative() : null
+        if (picked.base === null) this.picked = null
+      } else if (picked.more) {
+        picked.more = false
+        // (once the browser is done with the click: set inside it, Firefox began its next Shift and click at the top of the document)
+        if (picked.lost) setTimeout(() => { if (this.picked === picked && !this.destroyed && this.isFocused()) this.extendByWords(picked) }, 0)
+      }
+    }
+    element.addEventListener('mousedown', this.onPick, true)
+    element.addEventListener('keydown', this.onPick, true)
+    element.addEventListener('blur', this.onPick, true)
+    element.ownerDocument.defaultView.addEventListener('mouseup', this.onPick, true)
     // A menu opened on the editor (the right button, a long press): the
     // browser's own menu offers its corrections for the word that was
     // clicked, which it has marked in the text that is there, and a render
@@ -531,10 +569,19 @@ export class TrixBinding {
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
       // (with Shift too, which takes the end of the selection up or down)
       const vertical = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.metaKey && !event.ctrlKey
-      if (!vertical || this.composing || this.destroyed) { this.goal = null; return }
-      const here = this.caretRect()
+      if (!vertical || this.composing || this.destroyed || GECKO.test(this.win.navigator.userAgent)) { this.goal = null; return }
+      // (Without Shift and with something selected, the browser first
+      // puts the caret at the start of the selection, or for the down arrow
+      // at its end, and goes a line from there: in the column it has, if
+      // the selection was made with these keys.)
+      let end
+      try {
+        const selection = this.win.getSelection()
+        if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed) end = event.key === 'ArrowUp' ? 'start' : 'end'
+      } catch (e) {}
+      const here = this.caretRect(end)
       if (here === null) { this.goal = null; return }
-      if (this.goal === null) this.goal = { x: here.left, broken: false }
+      if (this.goal === null) this.goal = { x: here.left, broken: false, from: this.caretPlace(end) }
       const goal = this.goal
       // (The browser's column is gone after a change that came before this
       // key. One that comes after it, before the timer below, finds the
@@ -550,7 +597,7 @@ export class TrixBinding {
           return
         }
         if (!lost) return
-        try { this.keepColumn(goal.x, here) } catch (e) {}
+        try { if (this.keepColumn(goal.x, here, goal.from)) goal.broken = false } catch (e) {}
       }, 0)
     }
     this.onGoalEnd = () => { this.goal = null }
@@ -712,30 +759,134 @@ export class TrixBinding {
   }
 
   /** Where the caret is drawn (the end of the selection that moves, when something is selected), or null when it is not in the editor. */
-  caretRect () {
+  caretRect (end) {
     const selection = this.element.ownerDocument.defaultView.getSelection()
     if (!selection || selection.rangeCount === 0 || !this.element.contains(selection.focusNode) || !this.element.contains(selection.anchorNode)) return null
     const range = this.element.ownerDocument.createRange()
-    range.setStart(selection.focusNode, selection.focusOffset)
+    // (`end`: the start or the end of the selection, whichever way it was made)
+    if (end === 'start' || end === 'end') {
+      const all = selection.getRangeAt(0)
+      if (end === 'start') range.setStart(all.startContainer, all.startOffset); else range.setStart(all.endContainer, all.endOffset)
+    } else range.setStart(selection.focusNode, selection.focusOffset)
     range.collapse(true)
     let rect = range.getClientRects()[0]
     if (!rect) {
-      // (an empty line: the caret is in an element, before a line break)
-      const node = range.startContainer.nodeType === 1 ? range.startContainer.childNodes[range.startOffset] || range.startContainer : range.startContainer.parentNode
-      rect = node && node.nodeType === 1 ? node.getBoundingClientRect() : null
+      // (The caret is in an element. At the start of a block, where Trix
+      // puts it after a render, it is before the comment Trix marks the
+      // block with: it is drawn at the first letter after that.)
+      let node = range.startContainer.nodeType === 1 ? range.startContainer.childNodes[range.startOffset] || range.startContainer : range.startContainer.parentNode
+      while (node && node.nodeType === 8 && node.nextSibling) node = node.nextSibling
+      if (node && node.nodeType === 3 && node.length > 0) {
+        range.setStart(node, 0)
+        range.setEnd(node, 1)
+        const letter = range.getClientRects()[0]
+        if (letter) rect = { left: letter.left, right: letter.left, top: letter.top, bottom: letter.bottom, width: 0, height: letter.height }
+      } else {
+        // (an empty line: before a line break)
+        rect = node && node.nodeType === 1 ? node.getBoundingClientRect() : null
+      }
     }
     return rect && (rect.height > 0 || rect.width > 0) ? rect : null
   }
 
-  /** Puts the caret (or the moving end of the selection) at `x` across in the line it is in, if it is not there (see onGoalKey). */
-  keepColumn (x, before) {
+  /** Where the caret is in the shared text (the end of the selection that moves), as a place that stays with its text; or null. */
+  caretPlace (end) {
+    try {
+      const range = this.safeSelectedRange()
+      const selection = this.element.ownerDocument.defaultView.getSelection()
+      if (!range || !selection || selection.rangeCount === 0) return null
+      const order = this.element.ownerDocument.createRange()
+      order.setStart(selection.focusNode, selection.focusOffset)
+      order.setEnd(selection.anchorNode, selection.anchorOffset)
+      const at = end === 'start' ? range[0] : end === 'end' ? range[1] : order.collapsed ? range[1] : range[0]
+      return Y.createRelativePositionFromTypeIndex(this.wtext, Math.max(0, Math.min(at, this.wtext.length)), -1)
+    } catch (e) { return null }
+  }
+
+  /**
+   * The browser's own way to the line the caret is in now, gone again from
+   * where the user set out with the arrows (`from`, where the caret was
+   * `x` across): the caret is put there and taken a line at a time, as the
+   * keys took it, which leaves it where the browser would have with the
+   * column it has forgotten, and gives the browser that column back for
+   * the keys to come. False, with the selection as it was, when that place
+   * is gone or has moved, or the line is not reached.
+   */
+  walkFrom (from, x, now) {
+    const selection = this.element.ownerDocument.defaultView.getSelection()
+    if (!from || !selection || typeof selection.modify !== 'function' || selection.rangeCount === 0) return false
+    const was = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
+    const caret = selection.isCollapsed
+    // (the page is not to scroll to where the walk begins)
+    const view = this.element.ownerDocument.defaultView
+    const scroll = [view.scrollX, view.scrollY, this.element.scrollLeft, this.element.scrollTop]
+    let reached = false
+    try {
+      const index = this.relativeToIndex(from)
+      const document = this.composition.document
+      const start = index === null ? null : this.controller.selectionManager.createDOMRangeFromLocationRange(document.locationRangeFromRange([index, index]))
+      if (start) {
+        // (Taken away first: set to what it already is, the selection
+        // counts as unchanged, and the browser goes on with the column it
+        // took for the key, which is the wrong one.)
+        selection.removeAllRanges()
+        if (caret) selection.setBaseAndExtent(start.startContainer, start.startOffset, start.startContainer, start.startOffset)
+        else selection.setBaseAndExtent(was[0], was[1], start.startContainer, start.startOffset)
+        let at = this.caretRect()
+        if (at !== null && Math.abs(at.left - x) < 1) {
+          const down = now.top > at.top
+          // (Back in the line the user set out from: a line away and
+          // back, as the keys went. Safari does not come back to the very
+          // place.)
+          if (Math.abs(at.top - now.top) < 2) {
+            for (const first of ['forward', 'backward']) {
+              selection.modify(caret ? 'move' : 'extend', first, 'line')
+              const away = this.caretRect()
+              if (away === null) break
+              if (Math.abs(away.top - at.top) < 2) continue
+              selection.modify(caret ? 'move' : 'extend', first === 'forward' ? 'backward' : 'forward', 'line')
+              const back = this.caretRect()
+              reached = back !== null && Math.abs(back.top - now.top) < 2
+              break
+            }
+            if (!reached) at = null
+          }
+          for (let lines = 0; lines < 80 && !reached && at !== null; lines++) {
+            if (Math.abs(at.top - now.top) < 2) { reached = true; break }
+            if (down ? at.top > now.top : at.top < now.top) break
+            selection.modify(caret ? 'move' : 'extend', down ? 'forward' : 'backward', 'line')
+            const next = this.caretRect()
+            if (next === null || Math.abs(next.top - at.top) < 1) break
+            at = next
+          }
+        }
+      }
+    } catch (e) { reached = false }
+    if (!reached) { try { selection.setBaseAndExtent(was[0], was[1], was[2], was[3]) } catch (e) {} }
+    try {
+      if (this.element.scrollLeft !== scroll[2] || this.element.scrollTop !== scroll[3]) { this.element.scrollLeft = scroll[2]; this.element.scrollTop = scroll[3] }
+      if (view.scrollX !== scroll[0] || view.scrollY !== scroll[1]) view.scrollTo(scroll[0], scroll[1])
+    } catch (e) {}
+    return reached
+  }
+
+  /**
+   * Puts the caret (or the moving end of the selection) at `x` across in
+   * the line it is in, if it is not there (see onGoalKey). True if the
+   * browser has its column back as well (see walkFrom).
+   */
+  keepColumn (x, before, from) {
     const now = this.caretRect()
-    if (now === null) return
+    if (now === null) return false
     // (The browser has not gone to another line: in the first line and the
     // last it goes to the line's start or its end, and that is where the
     // caret belongs.)
-    if (before && Math.abs(now.top - before.top) < 2 && Math.abs(now.bottom - before.bottom) < 2) return
-    if (Math.abs(now.left - x) < 2) return
+    if (before && Math.abs(now.top - before.top) < 2 && Math.abs(now.bottom - before.bottom) < 2) return false
+    if (this.walkFrom(from, x, now)) return true
+    // (Failing that, the place in the line that is nearest the column,
+    // which can be a letter away from the browser's: it rounds in a way of
+    // its own.)
+    if (Math.abs(now.left - x) < 2) return false
     const doc = this.element.ownerDocument
     const y = now.top + now.height / 2
     let node = null
@@ -765,6 +916,62 @@ export class TrixBinding {
     if (selection.focusNode === node && selection.focusOffset === offset) return
     if (selection.isCollapsed) selection.setBaseAndExtent(node, offset, node, offset)
     else selection.setBaseAndExtent(selection.anchorNode, selection.anchorOffset, node, offset)
+    return false
+  }
+
+  /**
+   * After Shift and a click that followed a double click (see onPick),
+   * what the browser would have selected had it not forgotten the double
+   * click. Chromium and Safari take the end the click moved on to the edge
+   * of the word it is in (a space between words counts as one); Firefox
+   * goes by letters. Firefox, and the others off the Mac, keep the word
+   * that was double clicked selected whichever side the click is on; on a
+   * Mac the click moves the nearer end of the selection, which the browser
+   * has done already.
+   * @param {{base: {anchor: any, head: any}}} picked
+   */
+  extendByWords (picked) {
+    try {
+      const view = this.element.ownerDocument.defaultView
+      const gecko = GECKO.test(view.navigator.userAgent)
+      const words = !gecko && typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+      const keep = gecko || !/Mac|iPhone|iPad/.test(view.navigator.platform || '')
+      const a = this.relativeToIndex(picked.base.anchor)
+      const h = this.relativeToIndex(picked.base.head)
+      const now = this.safeSelectedRange()
+      if (a === null || h === null || !now) return
+      const base = [Math.min(a, h), Math.max(a, h)]
+      const string = this.composition.document.toString()
+      // (the start and the end of the word `at` is in, or at the start of)
+      const word = (at) => {
+        const from = string.lastIndexOf('\n', at - 1) + 1
+        let to = string.indexOf('\n', at)
+        if (to < 0) to = string.length
+        for (const part of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(string.slice(from, to))) {
+          const start = from + part.index
+          const end = start + part.segment.length
+          if (start <= at && at < end) return [start, end]
+        }
+        return [at, at]
+      }
+      // (the end the click moved is the one the page's selection now ends at)
+      const domSel = view.getSelection()
+      if (domSel.rangeCount === 0 || !domSel.anchorNode || !domSel.focusNode) return
+      const order = this.element.ownerDocument.createRange()
+      order.setStart(domSel.focusNode, domSel.focusOffset)
+      order.setEnd(domSel.anchorNode, domSel.anchorOffset)
+      const back = !order.collapsed
+      const focus = back ? (words ? word(now[0])[0] : now[0]) : (words ? word(now[1])[1] : now[1])
+      // (kept: the double clicked word and from it to the click, wherever the browser began this time)
+      // (Firefox from the word's start to a click inside it or after it, and from its end to one before it)
+      const range = gecko ? (focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, now[1]] : [now[0], focus]
+      if (range[0] === now[0] && range[1] === now[1]) return
+      this.editor.setSelectedRange(range)
+      if ((keep ? focus < base[0] : back) && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+        const r = domSel.getRangeAt(0)
+        domSel.setBaseAndExtent(r.endContainer, r.endOffset, r.startContainer, r.startOffset)
+      }
+    } catch (e) {}
   }
 
   safeSelectedRange () {
@@ -1610,6 +1817,17 @@ export class TrixBinding {
       const node = domSel.anchorNode
       emptyLine = focused && domSel.rangeCount > 0 && !domSel.isCollapsed && node === domSel.focusNode && node.nodeType === 1 && node !== this.element && this.element.contains(node) && node.textContent === '' && !node.querySelector('[data-trix-attachment]')
     } catch (e) {}
+    // The caret inside one of the two empty marks Trix puts around an
+    // attachment (the arrow keys and the line-end keys leave it there).
+    // Trix's own caret for that position is beside the mark, not in it, and
+    // from there Firefox takes the next word-left a word further.
+    let inMark = null
+    try {
+      const node = domSel.anchorNode
+      const mark = focused && domSel.rangeCount > 0 && domSel.isCollapsed && node && node.nodeType === 3 ? node.parentElement : null
+      const side = mark && this.element.contains(mark) ? mark.getAttribute('data-trix-cursor-target') : null
+      if (side === 'left' || side === 'right') inMark = { side, offset: domSel.anchorOffset }
+    } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
     // elsewhere on the page): its selection is the field's own, not a range
@@ -1646,6 +1864,7 @@ export class TrixBinding {
     }
     const spaces = focused ? this.spacesAtBreaks() : null
     if (this.goal !== null) this.goal.broken = true
+    if (focused && this.picked && this.picked.base !== null) this.picked.lost = true
     this.applyingRemote = true
     // (noted first: Trix can render, and run its filters, inside setDocument)
     this.remoteDoc = document
@@ -1712,6 +1931,7 @@ export class TrixBinding {
         }
       } catch (e) {}
       if (overBreak) this.placeOverBreak(domSel, overBreak)
+      if (inMark && sel[0] === sel[1]) this.placeInMark(domSel, inMark, sel[0])
     } else if (field && field.element === active && active.isConnected) {
       if (this.element.ownerDocument.activeElement !== active) active.focus({ preventScroll: true })
       try { active.setSelectionRange(Math.min(field.start, active.value.length), Math.min(field.end, active.value.length), field.direction || 'none') } catch (e) {}
@@ -1750,6 +1970,37 @@ export class TrixBinding {
     // Trix may adjust what it rendered (its attachment gallery filter); that
     // is a local change.
     if (this.composition.document !== this.lastDoc) this.flushLocal()
+  }
+
+  /**
+   * Put the caret back inside the mark beside an attachment it was in
+   * before the editor was drawn again (see setDocumentRemote).
+   * @param {Selection} domSel
+   * @param {{side: string, offset: number}} was
+   * @param {number} at the caret's position in the document
+   */
+  placeInMark (domSel, was, at) {
+    try {
+      const document = this.composition.document
+      const p = was.side === 'left' ? at : at - 1
+      if (p < 0 || document.getStringAtRange([p, p + 1]) !== '\uFFFC') return
+      // (the attachment's place among the attachments is its mark's among the marks)
+      // (a block's pieces end with its break, so their lengths add up to the position)
+      let nth = 0
+      let position = 0
+      count: for (const block of document.getBlocks()) {
+        for (const piece of block.text.getPieces()) {
+          if (position >= p) break count
+          if (piece.attachment) nth++
+          position += piece.getLength()
+        }
+      }
+      if (position !== p) return
+      const mark = this.element.querySelectorAll(`[data-trix-cursor-target=${was.side}]`)[nth]
+      const text = mark ? mark.firstChild : null
+      if (!text || text.nodeType !== 3) return
+      domSel.collapse(text, Math.min(was.offset, text.length))
+    } catch (e) {}
   }
 
   /**
@@ -2282,6 +2533,8 @@ export class TrixBinding {
     for (const type of ['input', 'keyup', 'mouseup', 'focusin']) this.element.ownerDocument.removeEventListener(type, this.onFieldEvent, true)
     this.element.removeEventListener('mousedown', this.onMouseDown)
     this.element.removeEventListener('keydown', this.onGoalKey, true)
+    for (const type of ['mousedown', 'keydown', 'blur']) this.element.removeEventListener(type, this.onPick, true)
+    this.win.removeEventListener('mouseup', this.onPick, true)
     for (const type of ['mousedown', 'beforeinput', 'blur']) this.element.removeEventListener(type, this.onGoalEnd, true)
     this.win.removeEventListener('mousemove', this.onMouseMove, true)
     for (const type of ['mouseup', 'dragend', 'drop', 'blur']) this.win.removeEventListener(type, this.onMouseUp, true)

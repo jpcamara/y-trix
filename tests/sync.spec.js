@@ -545,6 +545,24 @@ for (const how of ['forwards', 'backwards']) {
   })
 }
 
+for (const side of ['left', 'right']) {
+  test(`trix: a caret inside the mark Trix puts ${side} of an attachment is still inside it after someone else's change`, async ({ page }) => {
+    // (the keys leave it there, and in Firefox the next word-left depends on it)
+    await open(page)
+    await caret(page, 0, 5)
+    await page.evaluate(() => window.ytDemo.peers[0].editor.insertAttachment(new window.Trix.Attachment({ content: '<b>@m</b>', contentType: 'mention' })))
+    await converge(page)
+    const where = () => page.evaluate(() => { const s = window.getSelection(); const el = s.anchorNode && s.anchorNode.parentElement; return [el && el.getAttribute('data-trix-cursor-target'), s.anchorOffset, JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange())].join(' ') })
+    await page.evaluate((side) => { const mark = window.ytDemo.peers[0].element.querySelector(`[data-trix-cursor-target=${side}]`); window.getSelection().collapse(mark.firstChild, 1) }, side)
+    await page.waitForTimeout(100)
+    const was = await where()
+    expect(was.split(' ')[0]).toBe(side)
+    await page.evaluate(() => window.ytDemo.peers[1].doc.getText('trix').insert(window.ytDemo.peers[1].doc.getText('trix').length - 1, 'QQ'))
+    await expect.poll(() => text(page, 0)).toContain('QQ')
+    expect(await where()).toBe(was)
+  })
+}
+
 for (const boxed of [false, true]) {
   test(`trix: what a reader far down a long document is looking at stays in place when someone adds lines above (${boxed ? 'the editor scrolls' : 'the page scrolls'})`, async ({ page }) => {
     await open(page)
