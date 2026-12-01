@@ -172,9 +172,13 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   the Shift and click then selected from the wrong end, up to the letter
   that was clicked. The binding remembers the word, and after such a
   change makes of the click what the browser would have (`extendByWords`;
-  `tests/pick.spec.js` compares the two). In Safari the end that was not
-  clicked can come out a space or a mark short: Safari moves that end
-  too, by a rule of its own. Off the Mac the rule is taken to be the one
+  `tests/pick.spec.js` compares the two). In Safari, when the click is
+  inside a word before the one that was picked, the end that was not
+  clicked takes in the space or mark after that word too, or at the end
+  of a paragraph the break, and what is typed or deleted next takes that
+  away with the rest; the binding does the same. After a click at the
+  very edge of a word Safari does it at the next Shift and arrow, which
+  is left as it is. Off the Mac the rule is taken to be the one
   Firefox has there (the word stays selected), and is not tested.
   Firefox also selects from the word for a key with Shift that goes a
   page on or to an end of the document (the up arrow in the first line
