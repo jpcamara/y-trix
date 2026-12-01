@@ -479,7 +479,9 @@ export class TrixBinding {
       if (this.destroyed) return
       if (event.type === 'blur') { this.picked = null; return }
       if (event.type === 'keydown') {
-        if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') this.picked = null
+        // (Firefox goes on from the word after the caret has been moved with the keys, too)
+        const moves = /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key || '') && GECKO.test(this.win.navigator.userAgent)
+        if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta' && !moves) this.picked = null
         return
       }
       if (event.button !== 0) return
@@ -967,7 +969,11 @@ export class TrixBinding {
       const range = gecko ? (focus < base[0] ? [focus, base[1]] : [base[0], focus]) : keep ? [Math.min(base[0], focus), Math.max(base[1], focus)] : back ? [focus, now[1]] : [now[0], focus]
       if (range[0] === now[0] && range[1] === now[1]) return
       this.editor.setSelectedRange(range)
-      if ((keep ? focus < base[0] : back) && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+      // (From its end to its start where the browser goes by the end the
+      // selection was begun at. On a Mac, Chromium and Safari have a
+      // selection made with the mouse without a direction, as Trix has
+      // just set it: the next Shift and arrow moves the end on its side.)
+      if (keep && focus < base[0] && domSel.rangeCount > 0 && !domSel.isCollapsed) {
         const r = domSel.getRangeAt(0)
         domSel.setBaseAndExtent(r.endContainer, r.endOffset, r.startContainer, r.startOffset)
       }
@@ -1074,6 +1080,8 @@ export class TrixBinding {
     const next = this.composition.document
     const prev = this.lastDoc
     this.lastDoc = next
+    // (Trix draws its own change too, and the browser then forgets the word a double click picked by itself: see onPick)
+    if (next !== prev) this.picked = null
     if (this.missingBreak) {
       // The editor's final break is not in Y yet (see noteTrailingBreak).
       this.missingBreak = false

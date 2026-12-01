@@ -48,13 +48,7 @@ test('trix: Shift and a click after a double click select the same after someone
         // (Trix does not follow the selection for a fifth of a second after a click)
         await page.waitForTimeout(300)
       }
-      const selected = () => page.evaluate(() => {
-        const s = window.getSelection()
-        const order = document.createRange()
-        order.setStart(s.focusNode, s.focusOffset)
-        order.setEnd(s.anchorNode, s.anchorOffset)
-        return JSON.stringify(s.toString()) + ' ' + JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + (order.collapsed ? ' forwards' : ' backwards')
-      })
+      const selected = () => page.evaluate(() => JSON.stringify(window.getSelection().toString()) + ' ' + JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()))
       const first = await point(from, 1, 0.5)
       await page.mouse.dblclick(first.x, first.y)
       await page.waitForTimeout(300)
@@ -63,7 +57,11 @@ test('trix: Shift and a click after a double click select the same after someone
       const one = await selected()
       // (and a second one, which goes on from the same word)
       if (browserName !== 'webkit') await shiftClick(await point('zeta', 1, 0.5))
-      results.push(one + ' | ' + await selected())
+      const two = await selected()
+      // (and which end the keys then move)
+      await page.keyboard.press(to === 'Alpha' || to === 'beta' ? 'Shift+ArrowDown' : 'Shift+ArrowLeft')
+      await page.waitForTimeout(80)
+      results.push(one + ' | ' + two + ' | ' + await selected())
     }
     if (results[0] !== results[1]) wrong.push(`${from} -> ${to} ${letter} ${part}\n   got  ${results[1]}\n   late ${results[0]}`)
   }

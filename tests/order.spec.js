@@ -9,10 +9,14 @@
 // (Trix does not always make the same of the same keys) is left out.
 // ORDER_SEEDS=1,2,3 ORDER_ROUNDS=8 pick the runs.
 //
-// Left out: Shift and a click after a double click (see tests/pick.spec.js), undo and redo (Trix alone ends its undo steps now here, now
-// there, for the same keys), the up and down arrows (the column the
-// binding keeps for them after a change can be a letter off: see
-// docs/how-it-works.md), and Tab, which outside a list leaves the editor.
+// Left out: undo and redo (Trix alone ends its undo steps now here, now
+// there, for the same keys), and Tab, which outside a list leaves the
+// editor. Only with ORDER_MORE=1: Shift and a click, and the up and down
+// arrows, which can walk into the part the other person changes. Known
+// there, in Firefox: a word in the first line picked with a double click,
+// then Shift and the up arrow, takes in the line from its start to the
+// end of the word, and after someone else's change to the start of the
+// word (`ORDER_MORE=1 ORDER_MANY=1 ORDER_SEEDS=953`).
 import { test, expect } from '@playwright/test'
 import { open, docJSON, consistent, rendered } from './helpers.js'
 const mac = process.platform === 'darwin'
@@ -27,7 +31,8 @@ const ALL_KEYS = ['a', 'b', 'c', 'Space', 'Enter', 'Enter', 'Shift+Enter', 'Back
 const REMOTES = process.env.ORDER_MANY ? ['insert', 'bold', 'heading', 'append'] : process.env.ORDER_NEAR ? ['near gamma', 'near one', 'near two', 'near quote', 'near line', 'near alpha'] : ['insert', 'bold', 'heading', 'append', 'delete', 'quote']
 const NEAR = { 'near gamma': ['gamma', 3], 'near one': ['one', 1], 'near two': ['two', 2], 'near quote': ['text', 2], 'near line': ['line', 1], 'near alpha': ['Alpha', 4] }
 // (with the change in the user's lines the clicks are left out: they find their place by a word, which the change may be in)
-const KEYS = process.env.ORDER_NEAR ? ALL_KEYS.filter((key) => !key.includes('click:')) : ALL_KEYS
+// (ORDER_MORE=1: Shift and a click too, which after a double click goes on from the word it picked, and the up and down arrows, which keep a column: see tests/pick.spec.js and tests/column.spec.js)
+const KEYS = process.env.ORDER_NEAR ? ALL_KEYS.filter((key) => !key.includes('click:')) : process.env.ORDER_MORE ? ALL_KEYS.concat(['shiftclick:delta', 'shiftclick:two', 'shiftclick:line', 'shiftclick:Alpha', 'dblclick:beta', 'dblclick:quote', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'Shift+ArrowUp', 'Shift+ArrowDown']) : ALL_KEYS
 const EVENTS = ['keydown', 'beforeinput', 'input', 'keyup', 'selectionchange', 'mousedown', 'click']
 for (const seed0 of (process.env.ORDER_SEEDS || '1,2').split(',').map(Number)) {
   test(`trix: a change from someone else in the middle of what a user does, far from it, leaves the same as one that comes after (seed ${seed0})`, async ({ page }) => {
