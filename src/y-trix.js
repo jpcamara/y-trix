@@ -575,6 +575,19 @@ export class TrixBinding {
       this.lineEndKey = !event.shiftKey && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && event.metaKey))
     }
     element.addEventListener('keydown', this.onDirectionKey, true)
+    // (Firefox: a click at the end of a line that goes on in the next
+    // puts the caret at that line's end too, which is seen from where the
+    // click was)
+    this.onLineEndClick = (event) => {
+      try {
+        if (this.destroyed || event.button !== 0 || !GECKO.test(this.win.navigator.userAgent)) return
+        const selection = this.win.getSelection()
+        if (!selection || selection.rangeCount === 0 || !selection.isCollapsed || !this.element.contains(selection.anchorNode)) return
+        const wrap = this.atWrap(selection)
+        if (wrap !== null && event.clientY < wrap.after.top) this.lineEndKey = true
+      } catch (e) {}
+    }
+    element.addEventListener('mouseup', this.onLineEndClick)
     this.goal = null
     this.onGoalKey = (event) => {
       // (a modifier going down on its way to the next arrow is not another key)
@@ -2012,6 +2025,51 @@ export class TrixBinding {
   }
 
   /**
+   * Whether the caret is where a line ends and its paragraph goes on in
+   * the next line: the letter before it is drawn on a line above the
+   * letter after it. The two letters' places, or null.
+   * @param {Selection} domSel
+   */
+  atWrap (domSel) {
+    const doc = this.element.ownerDocument
+    const node = domSel.anchorNode
+    const offset = domSel.anchorOffset
+    const blockOf = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; return (el && el.closest('li, blockquote, pre, h1, div')) || null }
+    const block = blockOf(node)
+    // (in a block's own text: between two blocks there is no line to be at the end of)
+    if (block === null || block === this.element || !this.element.contains(block)) return null
+    // (the letter after the caret, or before it: in the caret's text, or the nearest text of the block on that side)
+    const letter = (forwards) => {
+      if (node.nodeType === 3 && (forwards ? offset < node.length : offset > 0)) return [node, forwards ? offset : offset - 1]
+      const point = doc.createRange()
+      point.setStart(node, offset)
+      point.collapse(true)
+      const walker = doc.createTreeWalker(block, 4 /* NodeFilter.SHOW_TEXT */)
+      let found = null
+      for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+        if (n === node || n.length === 0) continue
+        if (forwards) { if (point.comparePoint(n, 0) >= 0) return [n, 0] } else if (point.comparePoint(n, n.length) <= 0) found = [n, n.length - 1]
+      }
+      return found
+    }
+    const rect = (place, last) => {
+      if (place === null) return null
+      const range = doc.createRange()
+      range.setStart(place[0], place[1])
+      range.setEnd(place[0], place[1] + 1)
+      const rects = range.getClientRects()
+      return rects.length > 0 ? rects[last ? rects.length - 1 : 0] : null
+    }
+    // (the space a line was broken at is drawn at the end of the one line and, in Chromium, at the start of the next as well: its first place counts)
+    const last = letter(false)
+    const next = letter(true)
+    if (last === null || next === null || blockOf(last[0]) !== block || blockOf(next[0]) !== block) return null
+    const before = rect(last, false)
+    const after = rect(next, true)
+    return before !== null && after !== null && before.top + before.height / 2 < after.top ? { before, after } : null
+  }
+
+  /**
    * Whether the caret is at the end of the line it is drawn in: asked to
    * select from there to the line's end, the browser selects nothing. (Not
    * at the end, what it selected is given up again: the selection is about
@@ -2626,6 +2684,7 @@ export class TrixBinding {
     this.element.removeEventListener('mousedown', this.onMouseDown)
     this.element.removeEventListener('keydown', this.onGoalKey, true)
     for (const type of ['mousedown', 'keydown', 'blur']) this.element.removeEventListener(type, this.onPick, true)
+    this.element.removeEventListener('mouseup', this.onLineEndClick)
     this.win.removeEventListener('mouseup', this.onPick, true)
     for (const type of ['mousedown', 'beforeinput', 'blur']) this.element.removeEventListener(type, this.onGoalEnd, true)
     this.win.removeEventListener('mousemove', this.onMouseMove, true)

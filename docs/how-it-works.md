@@ -134,6 +134,22 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   Safari, once in some hundreds of walks, has the break before a block
   selected where the binding leaves a caret (`COLUMN_SEEDS=23
   COLUMN_ROUNDS=30`).
+- The end of a line in a paragraph that goes on in the next line (the
+  End key in a long paragraph) is the same place in the text as the start
+  of that line, and the browser remembers which of the two the caret is
+  at. Set again by a script, the caret is at the start of the next line:
+  End then went on to the end of that line, the down arrow two lines
+  down, and what was typed next followed. Before a remote change is drawn
+  the binding asks the browser whether the caret is at the end of its
+  line (told to select from the caret to the line's end, it selects
+  nothing there), and afterwards, if the caret is at the start of a line,
+  takes it a character back and to the line's end from there (`atLineEnd`,
+  `placeAtLineEnd`). In Firefox the asking itself loses the column of the
+  up and down arrows, so there the End key is what tells, if no other key
+  or click came since, or a click that was beside the upper of the two
+  lines: a caret that the arrows put at the end of such a line is at the
+  start of the next line after someone else's change. So is, in Firefox,
+  the moving end of a selection made with Shift and End.
 - A word selected with a double click, and Shift and a click after it:
   the browser goes on from the word that was clicked (Chromium and Safari
   by whole words, Firefox by letters with that word kept). It forgets

@@ -585,7 +585,8 @@ test('trix: a selection dragged backwards with the mouse takes in a letter at it
 // same place in the text as the start of that line, and the browser knows
 // which of the two the caret is at. Put back by a script it was at the
 // start of the next line.)
-for (const keys of [['END', 'END'], ['END', 'ArrowDown'], ['END', 'Shift+HOME'], ['END', 'ArrowUp'], ['END', 'ArrowLeft', 'ArrowRight'], ['ArrowDown', 'END', 'ArrowDown', 'x']]) {
+// (CLICK: a click to the right of the first line's last word)
+for (const keys of [['END', 'END'], ['END', 'ArrowDown'], ['END', 'Shift+HOME'], ['END', 'ArrowUp'], ['END', 'ArrowLeft', 'ArrowRight'], ['ArrowDown', 'END', 'ArrowDown', 'x'], ['CLICK', 'END'], ['CLICK', 'ArrowDown'], ['CLICK', 'Shift+HOME']]) {
   test(`trix: the caret at the end of a line of a long paragraph is still at that line's end after someone else's change (${keys.join(', ')})`, async ({ page }) => {
     const mac = process.platform === 'darwin'
     await open(page)
@@ -606,7 +607,11 @@ for (const keys of [['END', 'END'], ['END', 'ArrowDown'], ['END', 'Shift+HOME'],
           await page.evaluate(() => { const y = window.ytDemo.peers[1].doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() })
           await page.waitForTimeout(80)
         }
-        await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home'))
+        if (keys[k] === 'CLICK') {
+          const box = await page.evaluate(() => { const el = window.ytDemo.peers[0].element; const first = window.ytDemo.peers[0].editor.getClientRectAtPosition(5); const b = el.getBoundingClientRect(); return { x: b.right - 6, y: first.top + first.height / 2 } })
+          await page.mouse.click(box.x, box.y)
+          await page.waitForTimeout(300)
+        } else await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home'))
         await page.waitForTimeout(80)
         trail.push(await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange())))
       }
