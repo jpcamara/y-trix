@@ -581,6 +581,46 @@ test('trix: a selection dragged backwards with the mouse takes in a letter at it
   expect(results[1]).toBe(results[0])
 })
 
+// (The end of a line in a paragraph that goes on in the next line is the
+// same place in the text as the start of that line, and the browser knows
+// which of the two the caret is at. Put back by a script it was at the
+// start of the next line.)
+for (const keys of [['END', 'END'], ['END', 'ArrowDown'], ['END', 'Shift+HOME'], ['END', 'ArrowUp'], ['END', 'ArrowLeft', 'ArrowRight'], ['ArrowDown', 'END', 'ArrowDown', 'x']]) {
+  test(`trix: the caret at the end of a line of a long paragraph is still at that line's end after someone else's change (${keys.join(', ')})`, async ({ page }) => {
+    const mac = process.platform === 'darwin'
+    await open(page)
+    const results = []
+    for (const timed of [false, true]) {
+      await page.evaluate(async () => {
+        const [a] = window.ytDemo.peers
+        a.element.focus()
+        a.editor.loadHTML('<div>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree twentyfour twentyfive twentysix twentyseven twentyeight twentynine thirty thirtyone thirtytwo thirtythree</div><div>remote part word</div>')
+        window.ytDemo.syncAll()
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        a.editor.setSelectedRange([5, 5])
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      })
+      const trail = []
+      for (let k = 0; k < keys.length; k++) {
+        if (timed && k === keys.length - 1) {
+          await page.evaluate(() => { const y = window.ytDemo.peers[1].doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() })
+          await page.waitForTimeout(80)
+        }
+        await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home'))
+        await page.waitForTimeout(80)
+        trail.push(await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange())))
+      }
+      await page.keyboard.type('Z')
+      await page.waitForTimeout(80)
+      trail.push(await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString().indexOf('Z')))
+      results.push(trail.join(' '))
+    }
+    // (the caret has moved from where it was put at the start)
+    expect(results[0].startsWith('[5,5]')).toBe(false)
+    expect(results[1]).toBe(results[0])
+  })
+}
+
 for (const side of ['left', 'right']) {
   test(`trix: a caret inside the mark Trix puts ${side} of an attachment is still inside it after someone else's change`, async ({ page }) => {
     // (the keys leave it there, and in Firefox the next word-left depends on it)

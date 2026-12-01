@@ -145,6 +145,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   clicked can come out a space or a mark short: Safari moves that end
   too, by a rule of its own. Off the Mac the rule is taken to be the one
   Firefox has there (the word stays selected), and is not tested.
+  The word is forgotten, as the browser forgets it, at the user's next
+  key or change (Firefox keeps it through keys that only move the caret).
+  Known in Firefox: after a double click on a word in the first line,
+  Shift and the up arrow selects from the start of the line to the end of
+  the word, and after someone else's change to the start of the word.
 - Undo and redo put the caret where Trix alone does: an undo where the
   selection was before the step (which Trix tells of just before it
   changes anything), a redo behind what it brought back.
@@ -195,6 +200,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   backwards after a remote change, in this editor and when the selection
   is somewhere else on the page. A range alone runs forwards, and the next
   Shift and arrow then moved the wrong end (seen in Firefox).
+  One made forwards with Shift and the keys is put back from its start
+  to its end for the same reason. On a Mac, in Chromium and Safari, a
+  selection made with the mouse has no direction at all, whichever way it
+  was dragged: Shift and an arrow moves the end on the arrow's side. That
+  one is left as the bare range Trix sets, which has none either.
 - A format switched on or off with nothing selected (Italic, then type)
   lives in Trix's current attributes and not in the document. Trix drops
   it when the selection is set again, so the binding puts it back after a

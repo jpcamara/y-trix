@@ -566,10 +566,13 @@ export class TrixBinding {
     // gives it a direction (see setDocumentRemote). One made with the mouse
     // has none on a Mac.
     this.keySelected = false
+    // (and whether the last key was the one that goes to the end of the line: see atLineEnd)
+    this.lineEndKey = false
     this.onDirectionKey = (event) => {
-      if (event.type !== 'keydown') { this.keySelected = false; return }
+      if (event.type !== 'keydown') { this.keySelected = false; this.lineEndKey = false; return }
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
       this.keySelected = event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)
+      this.lineEndKey = !event.shiftKey && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && event.metaKey))
     }
     element.addEventListener('keydown', this.onDirectionKey, true)
     this.goal = null
@@ -1844,6 +1847,20 @@ export class TrixBinding {
       const side = mark && this.element.contains(mark) ? mark.getAttribute('data-trix-cursor-target') : null
       if (side === 'left' || side === 'right') inMark = { side, offset: domSel.anchorOffset }
     } catch (e) {}
+    // The caret at the end of a line of a paragraph that goes on in the
+    // next (the End key in a long paragraph): that place and the start of
+    // the next line are one place in the text, and the browser remembers
+    // which of the two the caret is at. Set again by a script it is at the
+    // start of the next line: End then went to the end of that line, the
+    // down arrow two lines down, and what was typed next followed.
+    let lineEnd = false
+    try {
+      // (Asking the browser moves the selection for a moment, at which
+      // Firefox forgets the column of the up and down arrows and scrolls
+      // to the caret. There the key that goes to the end of a line is what
+      // tells, if nothing was pressed since.)
+      if (focused && !this.composing && domSel.rangeCount > 0 && domSel.isCollapsed && typeof domSel.modify === 'function' && this.element.contains(domSel.anchorNode)) lineEnd = GECKO.test(win.navigator.userAgent) ? this.lineEndKey : this.atLineEnd(domSel)
+    } catch (e) {}
     const active = this.element.ownerDocument.activeElement
     // The focus in a text field (an attachment's caption, or a field
     // elsewhere on the page): its selection is the field's own, not a range
@@ -1953,6 +1970,7 @@ export class TrixBinding {
       // (its ends the other way round, if it was not put back from its end to its start)
       if (overBreak) this.placeOverBreak(domSel, backwards && !(this.keySelected || !directionless(win)) ? [overBreak[1], overBreak[0]] : overBreak)
       if (inMark && sel[0] === sel[1]) this.placeInMark(domSel, inMark, sel[0])
+      if (lineEnd && sel[0] === sel[1]) this.placeAtLineEnd(domSel)
     } else if (field && field.element === active && active.isConnected) {
       if (this.element.ownerDocument.activeElement !== active) active.focus({ preventScroll: true })
       try { active.setSelectionRange(Math.min(field.start, active.value.length), Math.min(field.end, active.value.length), field.direction || 'none') } catch (e) {}
@@ -1991,6 +2009,59 @@ export class TrixBinding {
     // Trix may adjust what it rendered (its attachment gallery filter); that
     // is a local change.
     if (this.composition.document !== this.lastDoc) this.flushLocal()
+  }
+
+  /**
+   * Whether the caret is at the end of the line it is drawn in: asked to
+   * select from there to the line's end, the browser selects nothing. (Not
+   * at the end, what it selected is given up again: the selection is about
+   * to be set anew in any case.)
+   * @param {Selection} domSel
+   */
+  atLineEnd (domSel) {
+    const node = domSel.anchorNode
+    const offset = domSel.anchorOffset
+    try { domSel.modify('extend', 'forward', 'lineboundary') } catch (e) { return false }
+    if (domSel.isCollapsed) return true
+    try { domSel.collapse(node, offset) } catch (e) {}
+    return false
+  }
+
+  /**
+   * The caret was at the end of a line before the editor was drawn again
+   * (see setDocumentRemote), and now stands at the same place in the text.
+   * If that is the start of a line now, it is taken a character back and
+   * to the end of the line from there, which is the same place, seen from
+   * the line before.
+   * @param {Selection} domSel
+   */
+  placeAtLineEnd (domSel) {
+    // (the page is not to scroll to the caret for this)
+    const view = this.element.ownerDocument.defaultView
+    const scroll = [view.scrollX, view.scrollY, this.element.scrollLeft, this.element.scrollTop]
+    try { this.moveToLineEnd(domSel) } catch (e) {}
+    try {
+      if (this.element.scrollLeft !== scroll[2] || this.element.scrollTop !== scroll[3]) { this.element.scrollLeft = scroll[2]; this.element.scrollTop = scroll[3] }
+      if (view.scrollX !== scroll[0] || view.scrollY !== scroll[1]) view.scrollTo(scroll[0], scroll[1])
+    } catch (e) {}
+  }
+
+  moveToLineEnd (domSel) {
+    try {
+      if (domSel.rangeCount === 0 || !domSel.isCollapsed || this.atLineEnd(domSel)) return
+      const node = domSel.anchorNode
+      const offset = domSel.anchorOffset
+      const manager = this.controller.selectionManager
+      const place = () => {
+        const location = manager.createLocationRangeFromDOMRange(domSel.getRangeAt(0))
+        const range = location ? this.composition.document.rangeFromLocationRange(location) : null
+        return range && range[0] === range[1] ? range[0] : null
+      }
+      const want = place()
+      domSel.modify('move', 'backward', 'character')
+      domSel.modify('move', 'forward', 'lineboundary')
+      if (want === null || !domSel.isCollapsed || place() !== want) domSel.collapse(node, offset)
+    } catch (e) {}
   }
 
   /**
