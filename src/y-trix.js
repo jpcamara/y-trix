@@ -1010,7 +1010,7 @@ export class TrixBinding {
         domSel.setBaseAndExtent(r.endContainer, r.endOffset, r.startContainer, r.startOffset)
       }
       // (a paragraph is picked with the break after it: see placeOverBreak)
-      if (picked.lines && words && !keep) this.placeOverBreak(domSel, [false, true])
+      if (picked.lines && words) this.placeOverBreak(domSel, keep && focus < base[0] ? [true, false] : [false, true])
     } catch (e) {}
   }
 
