@@ -545,6 +545,42 @@ for (const how of ['forwards', 'backwards']) {
   })
 }
 
+test('trix: a selection dragged backwards with the mouse takes in a letter at its end at Shift and the right arrow after someone else\'s change, as without it', async ({ page }) => {
+  // (on a Mac it has no direction, and put back from its end to its start the key took a letter off its start)
+  await open(page)
+  const results = []
+  for (const timed of [false, true]) {
+    await page.evaluate(async () => {
+      const [a] = window.ytDemo.peers
+      a.element.focus()
+      a.editor.loadHTML('<div>Alpha beta gamma delta epsilon zeta</div><div>remote part word</div>')
+      window.ytDemo.syncAll()
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+    const point = (word) => page.evaluate((word) => { const editor = window.ytDemo.peers[0].editor; const r = editor.getClientRectAtPosition(editor.getDocument().toString().indexOf(word) + 2); return { x: r.left, y: r.top + r.height / 2 } }, word)
+    const from = await point('epsilon')
+    const to = await point('gamma')
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move((from.x + to.x) / 2, to.y, { steps: 3 })
+    await page.mouse.move(to.x, to.y, { steps: 3 })
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    if (timed) {
+      await page.evaluate(() => { const y = window.ytDemo.peers[1].doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() })
+      await page.waitForTimeout(80)
+    }
+    const trail = []
+    for (const key of ['Shift+ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowDown']) {
+      await page.keyboard.press(key)
+      await page.waitForTimeout(80)
+      trail.push(await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange())))
+    }
+    results.push(trail.join(' '))
+  }
+  expect(results[1]).toBe(results[0])
+})
+
 for (const side of ['left', 'right']) {
   test(`trix: a caret inside the mark Trix puts ${side} of an attachment is still inside it after someone else's change`, async ({ page }) => {
     // (the keys leave it there, and in Firefox the next word-left depends on it)

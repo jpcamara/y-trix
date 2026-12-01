@@ -65,6 +65,13 @@ const uploadDone = (had, now) => had.url === undefined && had.href === undefined
 const FROZEN = 'frozen'
 // (Firefox, which goes its own way with the mouse and the arrows: see extendByWords and onGoalKey)
 const GECKO = /\bGecko\/\d/
+// Chromium and Safari on a Mac: a selection made with the mouse has no
+// direction there (Shift and an arrow moves the end on the arrow's side),
+// and an arrow without Shift sets out from the selection's start or end.
+// Elsewhere a selection always has the end it was begun at.
+const directionless = (view) => {
+  try { return /Mac|iPhone|iPad/.test(view.navigator.platform || '') && !GECKO.test(view.navigator.userAgent) } catch (e) { return false }
+}
 
 // Elements that hold several blocks (see scrollAnchors).
 const SCROLL_CONTAINERS = new Set(['UL', 'OL', 'LI', 'BLOCKQUOTE'])
@@ -572,14 +579,15 @@ export class TrixBinding {
       // (with Shift too, which takes the end of the selection up or down)
       const vertical = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.metaKey && !event.ctrlKey
       if (!vertical || this.composing || this.destroyed || GECKO.test(this.win.navigator.userAgent)) { this.goal = null; return }
-      // (Without Shift and with something selected, the browser first
-      // puts the caret at the start of the selection, or for the down arrow
-      // at its end, and goes a line from there: in the column it has, if
-      // the selection was made with these keys.)
+      // (Without Shift and with something selected, the browser on a Mac
+      // first puts the caret at the start of the selection, or for the
+      // down arrow at its end, and goes a line from there: in the column it
+      // has, if the selection was made with these keys. Elsewhere it goes
+      // from the end that was last moved.)
       let end
       try {
         const selection = this.win.getSelection()
-        if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed) end = event.key === 'ArrowUp' ? 'start' : 'end'
+        if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed && directionless(this.win)) end = event.key === 'ArrowUp' ? 'start' : 'end'
       } catch (e) {}
       const here = this.caretRect(end)
       if (here === null) { this.goal = null; return }
@@ -937,7 +945,7 @@ export class TrixBinding {
       const view = this.element.ownerDocument.defaultView
       const gecko = GECKO.test(view.navigator.userAgent)
       const words = !gecko && typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
-      const keep = gecko || !/Mac|iPhone|iPad/.test(view.navigator.platform || '')
+      const keep = !directionless(view)
       const a = this.relativeToIndex(picked.base.anchor)
       const h = this.relativeToIndex(picked.base.head)
       const now = this.safeSelectedRange()
@@ -1926,7 +1934,11 @@ export class TrixBinding {
     if (focused && sel) {
       try { this.editor.setSelectedRange(((overBreak && caretWas) || emptyLine) && sel[1] === sel[0] + 1 ? [sel[0], sel[0]] : sel) } catch (e) {}
       try {
-        if (backwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+        // (Not one dragged backwards with the mouse on a Mac, which has
+        // no direction: put back from its end to its start, the next Shift
+        // and right arrow took a letter off its start, where it should
+        // have taken in one more at its end.)
+        if (backwards && (this.keySelected || !directionless(win)) && domSel.rangeCount > 0 && !domSel.isCollapsed) {
           const range = domSel.getRangeAt(0)
           domSel.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset)
         } else if (forwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
@@ -1938,7 +1950,8 @@ export class TrixBinding {
           domSel.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
         }
       } catch (e) {}
-      if (overBreak) this.placeOverBreak(domSel, overBreak)
+      // (its ends the other way round, if it was not put back from its end to its start)
+      if (overBreak) this.placeOverBreak(domSel, backwards && !(this.keySelected || !directionless(win)) ? [overBreak[1], overBreak[0]] : overBreak)
       if (inMark && sel[0] === sel[1]) this.placeInMark(domSel, inMark, sel[0])
     } else if (field && field.element === active && active.isConnected) {
       if (this.element.ownerDocument.activeElement !== active) active.focus({ preventScroll: true })
