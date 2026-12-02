@@ -8,12 +8,17 @@
 // it in the middle, and after everything again, and one whose first and
 // third differ is left out. COLUMN_SEEDS=1,2,3 COLUMN_ROUNDS=30 pick the
 // walks; COLUMN_WIDE=1 has Shift and the left and right arrows among the
-// keys as well.
+// keys as well, and COLUMN_WIDE=2 the keys that go by words, lines and
+// paragraphs.
 import { test, expect } from '@playwright/test'
 import { open, docJSON } from './helpers.js'
 const HTML = '<div>Alpha beta gamma delta epsilon zeta eta theta iota</div><div>ii</div><div>WWWW mmmm llll iiii jjjj tttt ffff</div><ul><li>one item that is long enough</li><li>two</li><li>three is here too, quite long</li></ul><blockquote>quote text that goes on for a while</blockquote><div>middle <strong>line bold</strong> here <em>and italic words</em> end</div><div>x</div><div>last line of the user part, a long one again</div><h1>Heading</h1><div>the last words</div>'
-for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) {
-  test(`trix: the arrows up and down keep their column through someone else's change (seed ${seed0})`, async ({ page }) => {
+// (COLUMN_WIDE=2: the keys that go by words, lines, paragraphs and to the document's ends too, and on a Mac Ctrl and N and Ctrl and P, which are the down and the up arrow there; each with and without Shift)
+const ALL_KEYS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+ArrowUp', 'Alt+ArrowDown', 'Meta+ArrowLeft', 'Meta+ArrowRight'].concat(process.platform === 'darwin' ? ['Control+n', 'Control+p'] : []).flatMap((k) => [k, 'Shift+' + k]).concat(['ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp'])
+// (without COLUMN_SEEDS: two walks of the up and down arrows, and one with all the keys)
+const WALKS = process.env.COLUMN_SEEDS ? process.env.COLUMN_SEEDS.split(',').map((n) => [Number(n), process.env.COLUMN_WIDE]) : [[1, process.env.COLUMN_WIDE], [2, process.env.COLUMN_WIDE], [3, '2']]
+for (const [seed0, wide] of WALKS) {
+  test(`trix: the arrows up and down keep their column through someone else's change (seed ${seed0}${wide === '2' ? ', all the keys' : ''})`, async ({ page }) => {
     test.setTimeout(600000)
     await open(page)
     await docJSON(page, 0)
@@ -22,7 +27,7 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
     const wrong = []
     for (let round = 0; round < Number(process.env.COLUMN_ROUNDS || 12); round++) {
       const start = rand(300)
-      const keys = Array.from({ length: 2 + rand(5) }, () => process.env.COLUMN_WIDE ? ['ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp', 'Shift+ArrowRight', 'Shift+ArrowLeft', 'ArrowDown', 'ArrowUp'][rand(8)] : ['ArrowDown', 'ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp'][rand(round % 3 === 0 ? 5 : 3)])
+      const keys = Array.from({ length: 2 + rand(5) }, () => wide === '2' ? ALL_KEYS[rand(ALL_KEYS.length)] : wide ? ['ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp', 'Shift+ArrowRight', 'Shift+ArrowLeft', 'ArrowDown', 'ArrowUp'][rand(8)] : ['ArrowDown', 'ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp'][rand(round % 3 === 0 ? 5 : 3)])
       const at = 1 + rand(keys.length - 1)
       const results = []
       for (const timed of [false, true, false]) {

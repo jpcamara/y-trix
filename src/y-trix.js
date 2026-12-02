@@ -598,7 +598,7 @@ export class TrixBinding {
       this.keyWas = this.keySelected
       // (A key that leaves the selection as it is, the one that copies
       // or the one for bold, leaves it its direction too.)
-      if (event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)) this.keySelected = true
+      if (event.shiftKey && (/^(Arrow|Home|End|PageUp|PageDown)/.test(event.key) || (event.ctrlKey && !event.metaKey && /^[npfbae]$/i.test(event.key || '') && /Mac|iPhone|iPad/.test(this.win.navigator.platform || '')))) this.keySelected = true
       else if (this.keySelected) {
         const place = () => { try { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? this.composition.document.rangeFromLocationRange(l) : null; return r ? r.join() : null } catch (e) { return null } }
         const was = place()
@@ -627,7 +627,16 @@ export class TrixBinding {
       // (a modifier going down on its way to the next arrow is not another key)
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
       // (with Shift too, which takes the end of the selection up or down)
-      const vertical = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.metaKey && !event.ctrlKey
+      // (On a Mac, with Shift and Alt, the two arrows take the end of
+      // the selection a paragraph up or down in its column, as they take
+      // it a line without Alt: the same keys to the binding. Without
+      // Shift they go to a paragraph's start or end, and that is the
+      // column from there on, as after any other move.)
+      // (On a Mac, Ctrl and N and Ctrl and P are the down and the up arrow, with Shift too.)
+      const emacs = !!event.ctrlKey && !event.altKey && !event.metaKey && /Mac|iPhone|iPad/.test(this.win.navigator.platform || '') ? (/^n$/i.test(event.key || '') ? 'ArrowDown' : /^p$/i.test(event.key || '') ? 'ArrowUp' : null) : null
+      const key = emacs || event.key
+      const para = (key === 'ArrowUp' || key === 'ArrowDown') && !!event.altKey && !!event.shiftKey && !event.metaKey && !event.ctrlKey && /Mac|iPhone|iPad/.test(this.win.navigator.platform || '')
+      const vertical = para || emacs !== null || ((key === 'ArrowUp' || key === 'ArrowDown') && !event.altKey && !event.metaKey && !event.ctrlKey)
       if (this.composing || this.destroyed || GECKO.test(this.win.navigator.userAgent)) { this.goal = null; return }
       if (!vertical) {
         // (Another key ends the walk if it moves the caret or changes the
@@ -676,7 +685,7 @@ export class TrixBinding {
       try {
         const selection = this.win.getSelection()
         if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed) {
-          if (directionless(this.win)) end = event.key === 'ArrowUp' ? 'start' : 'end'
+          if (directionless(this.win)) end = key === 'ArrowUp' ? 'start' : 'end'
           // (Safari's column is the start's off the Mac too)
           if (!/Chrom(e|ium)\//.test(this.win.navigator.userAgent)) across = 'start'
           // (A selection dragged backwards with the mouse was put back
@@ -695,7 +704,7 @@ export class TrixBinding {
       let loose
       try {
         const selection = this.win.getSelection()
-        if (event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed && directionless(this.win) && !this.keyWas) loose = event.key === 'ArrowUp' ? 'start' : 'end'
+        if (event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed && directionless(this.win) && !this.keyWas) loose = key === 'ArrowUp' ? 'start' : 'end'
       } catch (e) {}
       const here = this.caretRect(end || loose)
       if (here === null) { this.goal = null; return }
@@ -727,7 +736,7 @@ export class TrixBinding {
       // it for the end of the upper line, whatever key or script put it
       // there. Safari does so with the end the keys moved as well;
       // Chromium leaves the caret there, at the start of the lower line.)
-      if (end === undefined && !event.shiftKey && event.key === 'ArrowDown' && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent)) {
+      if (end === undefined && !event.shiftKey && key === 'ArrowDown' && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent)) {
         // (off the Mac, Safari's down arrow from the end the keys moved, where that is the selection's end)
         try {
           const selection = this.win.getSelection()
@@ -749,7 +758,7 @@ export class TrixBinding {
           }
         } catch (e) {}
       }
-      const down = event.key === 'ArrowDown'
+      const down = key === 'ArrowDown'
       // (where the selection began, if something is selected)
       let began = null
       // (and its two ends in the text, for a key pressed with Shift: see walkFrom)
@@ -764,6 +773,17 @@ export class TrixBinding {
           if (loose !== undefined) { const all = sel.getRangeAt(0); began = back ? [all.endContainer, all.endOffset] : [all.startContainer, all.startOffset] }
         }
       } catch (e) {}
+      // (whether the end that moves is in the first paragraph, for the up arrow with Shift and Alt, or in the last, for the down arrow)
+      let edgePara = false
+      if (para) {
+        try {
+          const range = this.safeSelectedRange()
+          const text = this.composition.document.toString()
+          const at = !range ? null : this.selectionRuns() === 'back' ? range[0] : range[1]
+          if (at === null) edgePara = true
+          else if (down) { const next = text.indexOf('\n', at); edgePara = next < 0 || next >= text.length - 1 } else edgePara = text.lastIndexOf('\n', at - 1) < 0
+        } catch (e) { edgePara = true }
+      }
       // (The browser's column is gone after a change that came before this
       // key. One that comes after it, before the timer below, finds the
       // caret where the browser has put it with its own column.)
@@ -792,6 +812,10 @@ export class TrixBinding {
             if (lower !== null && goal.line) goal.line = { left: lower.after.left, top: lower.after.top, bottom: lower.after.bottom, height: lower.after.height }
           } catch (e) {}
         }
+        // (Shift, Alt and the arrow in the first paragraph or the last
+        // take the end of the selection to the document's start or end,
+        // and that is where it belongs.)
+        if (edgePara) return
         if (!lost) { lowerLine(); return }
         try {
           // (Shift and the arrow took the end of a selection to the place it began at: still a selection for the walk, from that place)
@@ -1126,6 +1150,11 @@ export class TrixBinding {
             if (Math.abs(at.top - now.top) < 2) { reached = true; break }
             if (down ? at.top > now.top : at.top < now.top) break
             selection.modify(caret ? 'move' : 'extend', down ? 'forward' : 'backward', 'line')
+            // (and so it is where the walk passes that place on its way)
+            if (!caret && selection.isCollapsed) {
+              selection.setBaseAndExtent(was[0], was[1], was[2], was[3])
+              return this.walkFrom(from, x, now, fromEnd, cameDown, extend, prior, true)
+            }
             const next = this.lineRect(selection, down, at.top)
             if (next === null || Math.abs(next.top - at.top) < 1) break
             at = next
@@ -1139,6 +1168,20 @@ export class TrixBinding {
     } else if (alone) {
       try {
         selection.setBaseAndExtent(was[0], was[1], selection.focusNode, selection.focusOffset)
+        // (The end of a selection that the browser's own key takes down
+        // to the start of a block is before the block's first node, which
+        // Trix counts as the end of the block before, without the break
+        // between the two: the caret that was walked there is in the
+        // block's text, and is put before it. So it is in Chromium;
+        // Safari's key leaves it in the text.)
+        if (/Chrom(e|ium)\//.test(view.navigator.userAgent) && !selection.isCollapsed && selection.focusNode && selection.focusNode.nodeType === 3 && selection.focusOffset === 0 && this.selectionRuns() !== 'back') {
+          const text = selection.focusNode
+          const block = text.parentElement ? text.parentElement.closest('li, blockquote, pre, h1, div') : null
+          if (block && block !== this.element && this.element.contains(block)) {
+            const first = this.element.ownerDocument.createTreeWalker(block, 4 /* NodeFilter.SHOW_TEXT */).nextNode()
+            if (first === text) selection.setBaseAndExtent(was[0], was[1], block, 0)
+          }
+        }
         // (Off the Mac the end of a selection can come to the place it
         // began at with a key of its own, and where that is the end of
         // the line the walk came to, the caret is at that end.)

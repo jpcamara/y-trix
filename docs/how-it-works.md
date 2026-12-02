@@ -166,7 +166,16 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   keeps its direction through a key that leaves it as it is (the one
   that copies, the one for bold): the binding had taken any other key
   for the end of it, and after a change the next Shift and arrow moved
-  the wrong end.
+  the wrong end. On a Mac the binding takes for the two arrows as well:
+  Ctrl and N and Ctrl and P, which are the down and the up arrow there,
+  and with Shift and Alt the arrows themselves, which take the end of a
+  selection a paragraph up or down in its column (in the first paragraph
+  and the last, to the document's start or end, which is left as it is).
+  A walk that would pass the place the selection began at is done with a
+  caret, since the browser's column is gone when the two ends meet. In
+  Chromium the end of a selection that such a walk brings down to the
+  start of a block is put before the block, where Chromium's own key
+  leaves it and Trix counts the break as not selected.
   `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block

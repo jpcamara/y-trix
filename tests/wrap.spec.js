@@ -72,7 +72,7 @@ for (const seed0 of (process.env.WRAP_SEEDS || '1').split(',').map(Number)) test
   let seed = seed0 * 7919 + 1
   const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
   // (Not Shift and the key to the line's end in Safari: pressed a second time, where it does nothing, it leaves Safari alone with another column and line for the arrows than the first did.)
-  const POOL = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'END', 'END', 'HOME', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowDown', 'Shift+ArrowUp', browserName === 'webkit' ? 'ArrowDown' : 'Shift+END'].concat(process.env.WRAP_WIDE ? ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+HOME', 'Shift+ArrowLeft', 'Shift+ArrowRight'] : [])
+  const POOL = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'END', 'END', 'HOME', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowDown', 'Shift+ArrowUp', browserName === 'webkit' ? 'ArrowDown' : 'Shift+END'].concat(process.env.WRAP_WIDE ? ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+HOME', 'Shift+ArrowLeft', 'Shift+ArrowRight'] : []).concat(process.env.WRAP_WIDE === '2' ? ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Shift+Alt+ArrowLeft', 'Shift+Alt+ArrowRight', 'Shift+Alt+ArrowDown', 'Shift+Alt+ArrowUp', 'Control+n', 'Control+p', 'Shift+Control+n', 'Shift+Control+p'] : [])
   const LISTS = Array.from({ length: Number(process.env.WRAP_ROUNDS || 14) }, () => Array.from({ length: 3 + rand(5) }, () => POOL[rand(POOL.length)]))
   test.setTimeout(600000)
   const mac = process.platform === 'darwin'
