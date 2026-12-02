@@ -72,7 +72,8 @@ test('trix: the keys from the end of a line of a long paragraph go the same afte
 // key to the line's start among them).
 // Not in Firefox, for what is left out above.
 for (const seed0 of (process.env.WRAP_SEEDS || '1').split(',').map(Number)) test(`trix: keys at random in a long paragraph go the same after someone else's change as without it (seed ${seed0})`, async ({ page, browserName }) => {
-  test.skip(browserName === 'firefox', 'see above')
+  // (with the keys that edit it is run in Firefox too: they do not go by lines)
+  test.skip(browserName === 'firefox' && !process.env.WRAP_EDIT, 'see above')
   let seed = seed0 * 7919 + 1
   const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
   const mac0 = process.platform === 'darwin'
@@ -88,10 +89,13 @@ for (const seed0 of (process.env.WRAP_SEEDS || '1').split(',').map(Number)) test
   // something is drawn again. Known to differ still: seed 5, where the
   // key to the paragraph's start comes to rest behind a space a line
   // begins with, and before it once Trix has drawn that space as a
-  // no-break space. Ctrl and K is left out in Chromium: there Trix alone,
+  // no-break space; and in Firefox seed 6, where Shift, Alt and the left
+  // arrow leave a selection of nothing across the edge of bold text,
+  // and Firefox alone then deletes a letter where it deletes the word
+  // once the selection was set again. Ctrl and K is left out in Chromium: there Trix alone,
   // with nobody else, deletes on through the paragraph's end and a letter
   // of the next.)
-  if (process.env.WRAP_EDIT) POOL.splice(0, POOL.length, 'ArrowLeft', 'ArrowRight', 'Alt+ArrowLeft', 'Alt+ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+Alt+ArrowLeft', 'Shift+Alt+ArrowRight', 'Backspace', 'Delete', 'Alt+Backspace', 'Alt+Delete', 'x', 'y', 'Space', 'Enter', 'Meta+b', 'Meta+z', 'Meta+z', 'Shift+Meta+z', ...(mac0 ? ['Control+a', 'Control+e', 'Control+d', 'Control+h', 'Control+t', 'Control+o'].concat(browserName === 'chromium' ? [] : ['Control+k']) : []))
+  if (process.env.WRAP_EDIT) POOL.splice(0, POOL.length, 'ArrowLeft', 'ArrowRight', 'Alt+ArrowLeft', 'Alt+ArrowRight', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+Alt+ArrowLeft', 'Shift+Alt+ArrowRight', 'Backspace', 'Delete', 'Alt+Backspace', 'Alt+Delete', 'x', 'y', 'Space', 'Enter', 'Meta+b', 'Meta+z', 'Meta+z', 'Shift+Meta+z', ...(mac0 ? ['Control+a', 'Control+e', 'Control+d', 'Control+h', 'Control+t', 'Control+o'].concat(browserName === 'chromium' ? [] : ['Control+k']).filter(() => browserName !== 'firefox') : []))
   const LISTS = Array.from({ length: Number(process.env.WRAP_ROUNDS || 14) }, () => Array.from({ length: (process.env.WRAP_EDIT ? 5 : 3) + rand(5) }, () => POOL[rand(POOL.length)]))
   test.setTimeout(600000)
   const mac = process.platform === 'darwin'
