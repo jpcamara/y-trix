@@ -136,6 +136,15 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   (`lineRect`): the page only tells of the lower one. A key that moves
   nothing, the left arrow at the very start or End at a line's end,
   leaves the column as it is, as the browser does.
+  With something selected, on a Mac: an arrow without Shift sets out from
+  the selection's start (up) or its end (down), which counts as the end
+  of the upper line where the line goes on, and in a column the browser
+  takes from the selection if it has none yet, Chromium from the end
+  that was last moved and Safari from the start; Shift and an arrow never
+  take the end of a selection past the place it began at in one key, it
+  stops there as a caret. The walk comes straight from where the user set
+  out, so the binding stops it there itself. A selection whose end set
+  out from a line's end is walked as a caret and made afterwards.
   `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block

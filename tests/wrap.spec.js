@@ -9,16 +9,24 @@
 //
 // Left out: in Safari, Shift and the up arrow after a selection begun at a
 // line's end was taken two lines down (Safari alone leaves it where it
-// is); in Firefox, the up and down arrows after the caret was put back at
-// a line's end (the binding has to ask the browser for the line's end
-// there, and Firefox's column is then that end's and not the one it had,
-// so the next line is entered a few letters to the left: which lists
-// that shows in depends on where the lines break).
+// is), and Shift and the down arrow twice, the first of which came to a
+// line's end (Safari alone goes two lines with the second); in Firefox,
+// the up and down arrows after the caret was put back at a line's end
+// (the binding has to ask the browser for the line's end there, and
+// Firefox's column is then that end's and not the one it had, so the next
+// line is entered a few letters to the left: which lists that shows in
+// depends on where the lines break).
 import { test, expect } from '@playwright/test'
 import { open } from './helpers.js'
 const LISTS = [['END', 'ArrowDown', 'END'], ['END', 'ArrowDown', 'ArrowDown', 'END'], ['END', 'ArrowDown', 'ArrowUp', 'END'], ['END', 'ArrowRight', 'ArrowLeft', 'END'], ['END', 'ArrowRight', 'ArrowLeft', 'ArrowDown'], ['ArrowDown', 'END', 'ArrowLeft', 'ArrowRight', 'END'], ['END', 'ArrowDown', 'x'], ['END', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowDown'], ['END', 'ArrowDown', 'ArrowDown', 'ArrowDown'], ['ArrowDown', 'END', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft'], ['END', 'Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowUp'], ['Shift+END', 'Shift+ArrowDown', 'Shift+ArrowDown'],
-  ['Shift+END', 'Shift+ArrowDown'], ['Shift+END', 'Shift+END'], ['Shift+END', 'Shift+ArrowUp'], ['Shift+END', 'ArrowRight', 'END'], ['Shift+END', 'Shift+ArrowRight', 'Shift+ArrowLeft', 'Shift+END'], ['END', 'Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+END'], ['END', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowRight', 'END'], ['Shift+END', 'Shift+ArrowLeft', 'x'], ['ArrowDown', 'Shift+END', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['END', 'Shift+HOME', 'ArrowRight', 'END'], ['END', 'Shift+HOME', 'Shift+ArrowDown'], ['ArrowDown', 'ArrowDown', 'Shift+HOME', 'Shift+ArrowUp', 'Shift+END'], ['END', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['END', 'Shift+ArrowDown', 'ArrowRight', 'END']]
-const LEFT_OUT = { webkit: ['END,Shift+ArrowDown,Shift+ArrowDown,Shift+ArrowUp 1', 'END,Shift+ArrowDown,Shift+ArrowDown,Shift+ArrowUp 2'] }
+  ['Shift+END', 'Shift+ArrowDown'], ['Shift+END', 'Shift+END'], ['Shift+END', 'Shift+ArrowUp'], ['Shift+END', 'ArrowRight', 'END'], ['Shift+END', 'Shift+ArrowRight', 'Shift+ArrowLeft', 'Shift+END'], ['END', 'Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+END'], ['END', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowRight', 'END'], ['Shift+END', 'Shift+ArrowLeft', 'x'], ['ArrowDown', 'Shift+END', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['END', 'Shift+HOME', 'ArrowRight', 'END'], ['END', 'Shift+HOME', 'Shift+ArrowDown'], ['ArrowDown', 'ArrowDown', 'Shift+HOME', 'Shift+ArrowUp', 'Shift+END'], ['END', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['END', 'Shift+ArrowDown', 'ArrowRight', 'END'],
+  // (Shift and an arrow stop at the place the selection began at, on a Mac; an arrow without Shift goes on in the column the browser has, from the selection's start or end)
+  ['ArrowDown', 'END', 'Shift+ArrowUp', 'Shift+ArrowUp', 'ArrowDown', 'ArrowDown'], ['ArrowDown', 'END', 'Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['END', 'Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['END', 'Shift+ArrowUp', 'ArrowDown'], ['ArrowDown', 'ArrowDown', 'END', 'ArrowUp', 'Shift+ArrowDown', 'ArrowDown'], ['ArrowDown', 'ArrowDown', 'END', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowDown'], ['Shift+END', 'ArrowUp', 'Shift+ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowDown'],
+  // (the column an arrow without Shift takes from a selection the left and right arrows made)
+  ['Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowDown', 'ArrowDown'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowDown', 'ArrowDown'],
+  // (a key that does nothing leaves the column, also when the change came before it)
+  ['END', 'ArrowUp', 'ArrowUp', 'HOME', 'ArrowDown']]
+const LEFT_OUT = { webkit: ['END,Shift+ArrowDown,Shift+ArrowDown,Shift+ArrowUp 1', 'END,Shift+ArrowDown,Shift+ArrowDown,Shift+ArrowUp 2', 'ArrowDown,ArrowDown,END,ArrowUp,Shift+ArrowDown,Shift+ArrowDown 2'] }
 // (Firefox: only a change before the last key, and not when that key is an arrow up or down)
 const firefoxLeavesOut = (keys, t) => t !== 1 || /Arrow(Up|Down)$/.test(keys[keys.length - 1])
 test('trix: the keys from the end of a line of a long paragraph go the same after someone else\'s change as without it', async ({ page, browserName }) => {
@@ -60,10 +68,10 @@ test('trix: the keys from the end of a line of a long paragraph go the same afte
 
 // The same with keys picked at random (WRAP_SEEDS=1,2,3 WRAP_ROUNDS=40).
 // Not in Firefox, for what is left out above. Known to differ still:
-// seeds 7 and 9 in Chromium (a plain down arrow after a selection that
-// Shift and the arrows took to or from a line's end) and seed 11 in
-// Safari (Shift and the down arrow twice, where Safari alone goes two
-// lines).
+// seed 11 in Safari (Shift and the down arrow twice, where Safari alone
+// goes two lines), and in Chromium the key to the line's start after
+// Shift and the up arrow, both at the very start, where neither does
+// anything (Chromium alone has lost its column after the two).
 for (const seed0 of (process.env.WRAP_SEEDS || '1').split(',').map(Number)) test(`trix: keys at random in a long paragraph go the same after someone else's change as without it (seed ${seed0})`, async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', 'see above')
   let seed = seed0 * 7919 + 1
