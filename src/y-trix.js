@@ -588,9 +588,14 @@ export class TrixBinding {
     // (and whether the end a selection began at is at a line's end: Firefox, see followLineEnd)
     this.lineEndBegan = false
     this.onDirectionKey = (event) => {
-      if (event.type !== 'keydown') { this.keySelected = false; this.lineEndKey = false; this.lineEndWas = false; this.lineEndBegan = false; return }
+      if (event.type !== 'keydown') { this.keySelected = false; this.lineEndKey = false; this.lineEndWas = false; this.lineEndBegan = false; this.draggedBack = false; this.draggedWas = false; return }
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
+      // (a selection dragged backwards that was put back as a bare range after someone else's change: see setDocumentRemote)
+      this.draggedWas = this.draggedBack
+      this.draggedBack = false
       this.lineEndWas = this.lineEndKey
+      // (and whether the selection this key finds was made with Shift and the keys: see onGoalKey)
+      this.keyWas = this.keySelected
       this.keySelected = event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)
       // (With Shift at the line's end the key before took the caret to, it does nothing, and in Safari the caret is still at that end. In Chromium it counts as the start of the lower line from then on.)
       this.lineEndKey = (!event.shiftKey || (this.lineEndKey && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent))) && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && !!event.metaKey))
@@ -660,17 +665,35 @@ export class TrixBinding {
       // Safari that of the selection's start. The walk begins at that end.)
       let end
       let across
+      let dragged = false
       try {
         const selection = this.win.getSelection()
         if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed) {
           if (directionless(this.win)) end = event.key === 'ArrowUp' ? 'start' : 'end'
           // (Safari's column is the start's off the Mac too)
           if (!/Chrom(e|ium)\//.test(this.win.navigator.userAgent)) across = 'start'
+          // (A selection dragged backwards with the mouse was put back
+          // after someone else's change without its direction, and
+          // Chromium now takes the column from its end: the binding
+          // takes it from the start, where the drag ended, and has the
+          // walk put the caret there after the key.)
+          else if (this.draggedWas && this.goal === null) { across = 'start'; dragged = true }
         }
       } catch (e) {}
-      const here = this.caretRect(end)
+      // (With Shift, on a Mac, a selection that was not made with Shift
+      // and the keys, one dragged or double-clicked, has no end that
+      // moves yet: the up arrow takes its start up and the down arrow its
+      // end down, whichever way it was made, and the column is that
+      // end's.)
+      let loose
+      try {
+        const selection = this.win.getSelection()
+        if (event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed && directionless(this.win) && !this.keyWas) loose = event.key === 'ArrowUp' ? 'start' : 'end'
+      } catch (e) {}
+      const here = this.caretRect(end || loose)
       if (here === null) { this.goal = null; return }
       let wrap = null
+      if (loose !== undefined) this.goal = null
       if (this.goal === null) {
         // (Setting out from the end of a line that goes on in the next:
         // the column is that end's, and the walk has to begin there and
@@ -684,7 +707,7 @@ export class TrixBinding {
         } catch (e) { wrap = null }
         const set = across === end ? here : this.caretRect(across)
         if (set === null) return
-        this.goal = { x: wrap !== null ? wrap.before.right : set.left, broken: false, from: this.caretPlace(across), fromEnd: wrap !== null }
+        this.goal = { x: wrap !== null ? wrap.before.right : set.left, broken: dragged, from: this.caretPlace(across || loose), fromEnd: wrap !== null }
       }
       const goal = this.goal
       goal.shift = !!event.shiftKey
@@ -729,7 +752,9 @@ export class TrixBinding {
         if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
           began = [sel.anchorNode, sel.anchorOffset]
           const range = event.shiftKey ? this.safeSelectedRange() : null
-          if (range && range[0] !== range[1]) prior = this.selectionRuns() === 'back' ? { base: range[1], focus: range[0] } : { base: range[0], focus: range[1] }
+          const back = loose !== undefined ? loose === 'start' : this.selectionRuns() === 'back'
+          if (range && range[0] !== range[1]) prior = back ? { base: range[1], focus: range[0] } : { base: range[0], focus: range[1] }
+          if (loose !== undefined) { const all = sel.getRangeAt(0); began = back ? [all.endContainer, all.endOffset] : [all.startContainer, all.startOffset] }
         }
       } catch (e) {}
       // (The browser's column is gone after a change that came before this
@@ -2292,6 +2317,11 @@ export class TrixBinding {
         if (backwards && (this.keySelected || !directionless(win)) && domSel.rangeCount > 0 && !domSel.isCollapsed) {
           const range = domSel.getRangeAt(0)
           domSel.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset)
+        } else if (backwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+          // (such a one is put back as a bare range: noted that it was
+          // dragged to its start, which is where Chromium takes the
+          // column of an arrow without Shift from. See onGoalKey.)
+          this.draggedBack = true
         } else if (forwards && domSel.rangeCount > 0 && !domSel.isCollapsed) {
           // (A selection made forwards with Shift and the keys has a
           // direction too. As the bare range Trix sets it has none, and on

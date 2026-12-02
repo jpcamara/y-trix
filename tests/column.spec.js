@@ -67,3 +67,61 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
     expect(wrong).toEqual([])
   })
 }
+
+// A selection dragged with the mouse has no end that moves yet, on a Mac:
+// Shift and the up arrow take its start up and Shift and the down arrow
+// its end down, whichever way it was dragged, and an arrow without Shift
+// sets out from its start or its end in a column that Chromium takes from
+// where the drag ended. The binding went by the end the drag ended at.
+// Each list of keys is run without a change, and with one before its
+// last key, the one before that, and the first.
+const DRAGGED = [['Shift+ArrowUp', 'Shift+ArrowUp'], ['Shift+ArrowDown', 'Shift+ArrowDown'], ['Shift+ArrowUp', 'Shift+ArrowDown'], ['Shift+ArrowDown', 'Shift+ArrowUp'], ['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown'], ['Shift+ArrowUp', 'ArrowDown'], ['Shift+ArrowDown', 'ArrowUp'], ['Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowDown'], ['Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowUp'], ['Shift+ArrowLeft', 'Shift+ArrowUp'], ['Shift+ArrowRight', 'Shift+ArrowDown'], ['Shift+ArrowUp', 'Shift+ArrowLeft'], ['Shift+ArrowDown', 'Shift+ArrowRight']]
+for (const way of ['forwards', 'backwards']) {
+  test(`trix: the arrows after a selection dragged ${way} with the mouse go the same after someone else's change as without it`, async ({ page }) => {
+    test.setTimeout(600000)
+    await open(page)
+    const wrong = []
+    for (const [a, b] of [['here', 'italic'], ['WWWW', 'llll']]) for (const keys of DRAGGED) {
+      const results = []
+      for (const timed of [0, 1, 2, 3]) {
+        if (timed > keys.length) continue
+        const at = await page.evaluate(async ({ HTML, a, b }) => {
+          const [p] = window.ytDemo.peers
+          p.element.focus()
+          p.editor.loadHTML(HTML)
+          window.ytDemo.syncAll()
+          await new Promise((resolve) => setTimeout(resolve, 60))
+          const text = p.editor.getDocument().toString()
+          const point = (index) => { p.editor.setSelectedRange([index, index]); const r = window.getSelection().getRangeAt(0).getClientRects()[0] || p.binding.caretRect(); return { x: r.left, y: r.top + r.height / 2 } }
+          const from = point(text.indexOf(a) + 1)
+          const to = point(text.indexOf(b) + b.length - 1)
+          p.editor.setSelectedRange([0, 0])
+          return { from, to }
+        }, { HTML, a, b })
+        const [from, to] = way === 'forwards' ? [at.from, at.to] : [at.to, at.from]
+        await page.mouse.move(from.x, from.y)
+        await page.mouse.down()
+        await page.mouse.move((from.x + to.x) / 2, to.y, { steps: 3 })
+        await page.mouse.move(to.x, to.y, { steps: 3 })
+        await page.mouse.up()
+        await page.waitForTimeout(250)
+        const trail = [await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()))]
+        for (let k = 0; k < keys.length; k++) {
+          if (timed && k === keys.length - timed) {
+            await page.evaluate(() => { const y = window.ytDemo.peers[1].doc.getText('trix'); y.insert(3, 'RR'); window.ytDemo.syncAll(); y.delete(3, 2); window.ytDemo.syncAll() })
+            await page.waitForTimeout(80)
+          }
+          await page.keyboard.press(keys[k])
+          await page.waitForTimeout(70)
+          trail.push(await page.evaluate(() => { const s = window.getSelection(); const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.setEnd(s.anchorNode, s.anchorOffset); return JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + (r.collapsed ? '' : '<') }))
+        }
+        await page.keyboard.type('Z')
+        await page.waitForTimeout(70)
+        trail.push(await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString().indexOf('Z')))
+        results[timed] = trail.join(' ')
+      }
+      for (const t of [1, 2, 3]) if (results[t] !== undefined && results[0] !== results[t]) wrong.push(`${a}-${b} ${keys.join(',')} (${t})\n   got  ${results[t]}\n   late ${results[0]}`)
+    }
+    expect(wrong).toEqual([])
+  })
+}

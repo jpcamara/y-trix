@@ -155,7 +155,14 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   on it at a line's end, the caret is at that end. A key counts as
   having done nothing only if the caret is drawn where it was: at a
   block's end Shift and the right arrow go to the start of the next
-  block, which Trix counts as the same place.
+  block, which Trix counts as the same place. A selection dragged with
+  the mouse, or double-clicked, has no end that moves yet on a Mac: Shift
+  and the up arrow take its start up and Shift and the down arrow its
+  end down, whichever way it was made, and the walk sets out from that
+  end. Chromium takes the column of an arrow without Shift from where
+  the drag ended; a selection dragged backwards is put back as a bare
+  range after a change (see below), so the binding notes that and takes
+  the column from its start.
   `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block
