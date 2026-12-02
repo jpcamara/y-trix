@@ -7,15 +7,11 @@
 // the key before that, and has to end up the same. WRAP_ALL=1 also begins
 // in another place of the first line.
 //
-// Left out: in Safari, Shift and the up arrow after a selection begun at a
-// line's end was taken two lines down (Safari alone leaves it where it
-// is), and Shift and the down arrow twice, the first of which came to a
-// line's end (Safari alone goes two lines with the second); in Firefox,
-// the up and down arrows after the caret was put back at a line's end
-// (the binding has to ask the browser for the line's end there, and
-// Firefox's column is then that end's and not the one it had, so the next
-// line is entered a few letters to the left: which lists that shows in
-// depends on where the lines break).
+// Left out in Firefox: the up and down arrows after the caret was put
+// back at a line's end (the binding has to ask the browser for the line's
+// end there, and Firefox's column is then that end's and not the one it
+// had, so the next line is entered a few letters to the left: which lists
+// that shows in depends on where the lines break).
 import { test, expect } from '@playwright/test'
 import { open } from './helpers.js'
 const LISTS = [['END', 'ArrowDown', 'END'], ['END', 'ArrowDown', 'ArrowDown', 'END'], ['END', 'ArrowDown', 'ArrowUp', 'END'], ['END', 'ArrowRight', 'ArrowLeft', 'END'], ['END', 'ArrowRight', 'ArrowLeft', 'ArrowDown'], ['ArrowDown', 'END', 'ArrowLeft', 'ArrowRight', 'END'], ['END', 'ArrowDown', 'x'], ['END', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowDown'], ['END', 'ArrowDown', 'ArrowDown', 'ArrowDown'], ['ArrowDown', 'END', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft'], ['END', 'Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowUp'], ['Shift+END', 'Shift+ArrowDown', 'Shift+ArrowDown'],
@@ -25,8 +21,7 @@ const LISTS = [['END', 'ArrowDown', 'END'], ['END', 'ArrowDown', 'ArrowDown', 'E
   // (the column an arrow without Shift takes from a selection the left and right arrows made)
   ['Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowDown', 'ArrowDown'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowDown', 'ArrowDown'],
   // (a key that does nothing leaves the column, also when the change came before it)
-  ['END', 'ArrowUp', 'ArrowUp', 'HOME', 'ArrowDown']]
-const LEFT_OUT = { webkit: ['END,Shift+ArrowDown,Shift+ArrowDown,Shift+ArrowUp 1', 'END,Shift+ArrowDown,Shift+ArrowDown,Shift+ArrowUp 2', 'ArrowDown,ArrowDown,END,ArrowUp,Shift+ArrowDown,Shift+ArrowDown 2'] }
+  ['END', 'ArrowUp', 'ArrowUp', 'HOME', 'ArrowDown'], ['END', 'ArrowUp', 'Shift+ArrowUp', 'HOME', 'ArrowDown'], ['END', 'ArrowUp', 'Shift+ArrowUp', 'ArrowLeft', 'ArrowDown']]
 // (Firefox: only a change before the last key, and not when that key is an arrow up or down)
 const firefoxLeavesOut = (keys, t) => t !== 1 || /Arrow(Up|Down)$/.test(keys[keys.length - 1])
 test('trix: the keys from the end of a line of a long paragraph go the same after someone else\'s change as without it', async ({ page, browserName }) => {
@@ -61,23 +56,19 @@ test('trix: the keys from the end of a line of a long paragraph go the same afte
       trail.push(await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString().indexOf('Z')))
       results.push(trail.join(' '))
     }
-    for (const t of [1, 2]) if (results[0] !== results[t] && !(LEFT_OUT[browserName] || []).includes(keys.join(',') + ' ' + t) && !(browserName === 'firefox' && firefoxLeavesOut(keys, t))) wrong.push(`${start} ${keys.join(',')} (${t})\n   got  ${results[t]}\n   late ${results[0]}`)
+    for (const t of [1, 2]) if (results[0] !== results[t] && !(browserName === 'firefox' && firefoxLeavesOut(keys, t))) wrong.push(`${start} ${keys.join(',')} (${t})\n   got  ${results[t]}\n   late ${results[0]}`)
   }
   expect(wrong).toEqual([])
 })
 
 // The same with keys picked at random (WRAP_SEEDS=1,2,3 WRAP_ROUNDS=40).
-// Not in Firefox, for what is left out above. Known to differ still:
-// seed 11 in Safari (Shift and the down arrow twice, where Safari alone
-// goes two lines), and in Chromium the key to the line's start after
-// Shift and the up arrow, both at the very start, where neither does
-// anything (Chromium alone has lost its column after the two).
+// Not in Firefox, for what is left out above.
 for (const seed0 of (process.env.WRAP_SEEDS || '1').split(',').map(Number)) test(`trix: keys at random in a long paragraph go the same after someone else's change as without it (seed ${seed0})`, async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', 'see above')
   let seed = seed0 * 7919 + 1
   const rand = (n) => { seed = (seed * 16807) % 2147483647; return seed % n }
-  // (not Shift and the key to the line's end in Safari, nor Shift and the up arrow, after which it goes its own way with the arrows: see above)
-  const POOL = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'END', 'END', 'HOME', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowDown', browserName === 'webkit' ? 'ArrowUp' : 'Shift+ArrowUp', browserName === 'webkit' ? 'ArrowDown' : 'Shift+END']
+  // (Not Shift and the key to the line's end in Safari: pressed a second time, where it does nothing, it leaves Safari alone with another column and line for the arrows than the first did.)
+  const POOL = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'END', 'END', 'HOME', 'ArrowLeft', 'ArrowRight', 'Shift+ArrowDown', 'Shift+ArrowUp', browserName === 'webkit' ? 'ArrowDown' : 'Shift+END']
   const LISTS = Array.from({ length: Number(process.env.WRAP_ROUNDS || 14) }, () => Array.from({ length: 3 + rand(5) }, () => POOL[rand(POOL.length)]))
   test.setTimeout(600000)
   const mac = process.platform === 'darwin'

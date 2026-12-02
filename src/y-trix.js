@@ -592,7 +592,8 @@ export class TrixBinding {
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
       this.lineEndWas = this.lineEndKey
       this.keySelected = event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)
-      this.lineEndKey = !event.shiftKey && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && event.metaKey))
+      // (With Shift at the line's end the key before took the caret to, it does nothing, and in Safari the caret is still at that end. In Chromium it counts as the start of the lower line from then on.)
+      this.lineEndKey = (!event.shiftKey || (this.lineEndKey && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent))) && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && !!event.metaKey))
       if (GECKO.test(this.win.navigator.userAgent)) this.followLineEnd(event)
     }
     element.addEventListener('keydown', this.onDirectionKey, true)
@@ -623,6 +624,12 @@ export class TrixBinding {
         // its column.)
         const goal = this.goal
         if (goal === null) return
+        // (Chromium on a Mac does lose it at the key to the line's start
+        // or end that does nothing, where that comes with Shift after a
+        // key without, or without after one with.)
+        const edge = event.key === 'Home' || event.key === 'End' || (event.metaKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'))
+        if (edge && goal.shift !== !!event.shiftKey && directionless(this.win) && /Chrom(e|ium)\//.test(this.win.navigator.userAgent)) { this.goal = null; return }
+        goal.shift = !!event.shiftKey
         try {
           // (by its place in the text: after someone else's change the
           // caret Trix has put back can be the same place under another
@@ -673,17 +680,26 @@ export class TrixBinding {
         this.goal = { x: wrap !== null ? wrap.before.right : set.left, broken: false, from: this.caretPlace(across), fromEnd: wrap !== null }
       }
       const goal = this.goal
+      goal.shift = !!event.shiftKey
       // (where the caret is drawn before the key: at the end of the line above, when it set out from there or an arrow took it there)
       let from = wrap !== null ? wrap.before : goal.line ? { left: here.left, right: here.right, top: goal.line.top, bottom: goal.line.bottom, height: goal.line.height } : here
-      // (The down arrow from the end of a selection, where that is the end
-      // of a line that goes on in the next: the browser takes a
-      // selection's end for the end of the upper line, whatever key or
-      // script put it there.)
-      if (end === 'end') {
+      // (An arrow without Shift that sets out from the end of the
+      // selection the keys did not move: that end's own line, and not the
+      // one the other end was taken to. Where it is the selection's end,
+      // at the end of a line that goes on in the next, the browser takes
+      // it for the end of the upper line, whatever key or script put it
+      // there. Safari does so with the end the keys moved as well;
+      // Chromium leaves the caret there, at the start of the lower line.)
+      if (end !== undefined) {
         try {
           const selection = this.win.getSelection()
-          const upper = this.atWrap(selection, this.selectionRuns() !== 'back')
-          if (upper !== null) from = upper.before
+          const back = this.selectionRuns() === 'back'
+          const moved = end === 'start' ? back : !back
+          if (!moved) from = here
+          if (end === 'end' && (!moved || !/Chrom(e|ium)\//.test(this.win.navigator.userAgent))) {
+            const upper = this.atWrap(selection, moved)
+            if (upper !== null) from = upper.before
+          }
         } catch (e) {}
       }
       const down = event.key === 'ArrowDown'
@@ -715,7 +731,19 @@ export class TrixBinding {
         // (the line the browser took it to: see lineRect)
         let landed = null
         try { landed = this.lineRect(this.win.getSelection(), down, from.top); goal.line = landed } catch (e) {}
-        if (!lost) return
+        // (Safari: the end of a selection that Shift and an arrow took
+        // to the end of a line that goes on in the next counts as the
+        // start of the lower line for the key that follows, whichever
+        // way this one came)
+        const lowerLine = () => {
+          try {
+            const sel = this.win.getSelection()
+            if (!event.shiftKey || !sel || sel.isCollapsed || /Chrom(e|ium)\//.test(this.win.navigator.userAgent)) return
+            const lower = this.atWrap(sel, true)
+            if (lower !== null && goal.line) goal.line = { left: lower.after.left, top: lower.after.top, bottom: lower.after.bottom, height: lower.after.height }
+          } catch (e) {}
+        }
+        if (!lost) { lowerLine(); return }
         try {
           // (Shift and the arrow took the end of a selection to the place it began at: still a selection for the walk, from that place)
           const sel = this.win.getSelection()
@@ -729,6 +757,7 @@ export class TrixBinding {
             const lower = this.atWrap(after, true)
             if (lower !== null) goal.line = { left: lower.after.left, top: lower.after.top, bottom: lower.after.bottom, height: lower.after.height }
           }
+          lowerLine()
         } catch (e) {}
       }, 0)
     }

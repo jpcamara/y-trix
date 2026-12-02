@@ -144,7 +144,13 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   take the end of a selection past the place it began at in one key, it
   stops there as a caret. The walk comes straight from where the user set
   out, so the binding stops it there itself. A selection whose end set
-  out from a line's end is walked as a caret and made afterwards.
+  out from a line's end is walked as a caret and made afterwards. In
+  Safari the end of a selection that Shift and an arrow took to a line's
+  end counts as the start of the lower line for the next key, so two
+  such keys go three lines; the binding counts the same way. Chromium
+  loses its column at the key to the line's start or end that does
+  nothing, where it comes with Shift after a key without or the other
+  way round, and so does the binding there.
   `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block
