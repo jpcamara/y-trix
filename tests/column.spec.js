@@ -139,6 +139,13 @@ for (const way of ['dragged forwards', 'dragged backwards', 'made with a double 
       // change, Firefox alone takes Shift and the up arrow from it but
       // no longer Shift and the down arrow after that.)
       if (browserName === 'firefox' && /triple/.test(way) && keys.join(',') === 'Shift+ArrowUp,Shift+ArrowUp,Shift+ArrowDown') continue
+      // (Left out in WebKit off the Mac, after a double click: the same
+      // keys end with only the break before the paragraph selected, and
+      // with the change before the last of them the binding has it
+      // selected from the paragraph's first letter, where WebKit alone
+      // has it from the paragraph itself. What is typed next lands in
+      // the same place.)
+      if (browserName === 'webkit' && process.platform !== 'darwin' && /double/.test(way) && keys.join(',') === 'Shift+ArrowUp,Shift+ArrowUp,Shift+ArrowDown') continue
       for (const t of [1, 2, 3]) if (results[t] !== undefined && results[0] !== results[t]) wrong.push(`${a}-${b} ${keys.join(',')} (${t})\n   got  ${results[t]}\n   late ${results[0]}`)
     }
     expect(wrong).toEqual([])
