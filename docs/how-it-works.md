@@ -150,7 +150,12 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   such keys go three lines; the binding counts the same way. Chromium
   loses its column at the key to the line's start or end that does
   nothing, where it comes with Shift after a key without or the other
-  way round, and so does the binding there.
+  way round, and so does the binding there. Off the Mac the end of a
+  selection can pass the place it began at, and where it comes to rest
+  on it at a line's end, the caret is at that end. A key counts as
+  having done nothing only if the caret is drawn where it was: at a
+  block's end Shift and the right arrow go to the start of the next
+  block, which Trix counts as the same place.
   `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block

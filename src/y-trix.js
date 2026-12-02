@@ -635,11 +635,17 @@ export class TrixBinding {
           // caret Trix has put back can be the same place under another
           // node than the one the browser's key leaves it under)
           const place = () => { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? this.composition.document.rangeFromLocationRange(l) : null; return r ? r.join() : null }
+          // (and by where it is drawn: at the end of a block, Shift and
+          // the right arrow take the end of the selection to the start of
+          // the next, which Trix counts as the same place, and the
+          // browser's column is gone)
+          const drawn = () => { const r = this.caretRect(); return r === null ? null : Math.round(r.left) + ',' + Math.round(r.top) }
           const was = place()
+          const rect = drawn()
           const text = this.composition.document
           setTimeout(() => {
             if (this.goal !== goal) return
-            if (this.composition.document !== text || was === null || place() !== was) this.goal = null
+            if (this.composition.document !== text || was === null || place() !== was || drawn() !== rect) this.goal = null
           }, 0)
         } catch (e) { this.goal = null }
         return
@@ -656,8 +662,9 @@ export class TrixBinding {
       let across
       try {
         const selection = this.win.getSelection()
-        if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed && directionless(this.win)) {
-          end = event.key === 'ArrowUp' ? 'start' : 'end'
+        if (!event.shiftKey && selection.rangeCount > 0 && !selection.isCollapsed) {
+          if (directionless(this.win)) end = event.key === 'ArrowUp' ? 'start' : 'end'
+          // (Safari's column is the start's off the Mac too)
           if (!/Chrom(e|ium)\//.test(this.win.navigator.userAgent)) across = 'start'
         }
       } catch (e) {}
@@ -690,6 +697,16 @@ export class TrixBinding {
       // it for the end of the upper line, whatever key or script put it
       // there. Safari does so with the end the keys moved as well;
       // Chromium leaves the caret there, at the start of the lower line.)
+      if (end === undefined && !event.shiftKey && event.key === 'ArrowDown' && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent)) {
+        // (off the Mac, Safari's down arrow from the end the keys moved, where that is the selection's end)
+        try {
+          const selection = this.win.getSelection()
+          if (selection.rangeCount > 0 && !selection.isCollapsed && this.selectionRuns() !== 'back') {
+            const upper = this.atWrap(selection, true)
+            if (upper !== null) from = upper.before
+          }
+        } catch (e) {}
+      }
       if (end !== undefined) {
         try {
           const selection = this.win.getSelection()
@@ -753,7 +770,7 @@ export class TrixBinding {
           if (end !== null && landed !== null && goal.line !== null) goal.line = { left: end.left, top: landed.top, bottom: landed.bottom, height: landed.height }
           // (come to the place the selection began at: the lower line, where a line ends there. See walkFrom.)
           const after = this.win.getSelection()
-          if (event.shiftKey && began !== null && after && after.isCollapsed) {
+          if (event.shiftKey && began !== null && after && after.isCollapsed && directionless(this.win)) {
             const lower = this.atWrap(after, true)
             if (lower !== null) goal.line = { left: lower.after.left, top: lower.after.top, bottom: lower.after.bottom, height: lower.after.height }
           }
@@ -991,7 +1008,7 @@ export class TrixBinding {
    * the keys to come. False, with the selection as it was, when that place
    * is gone or has moved, or the line is not reached.
    */
-  walkFrom (from, x, now, fromEnd = false, cameDown = false, extend = null, prior = null) {
+  walkFrom (from, x, now, fromEnd = false, cameDown = false, extend = null, prior = null, single = false) {
     const selection = this.element.ownerDocument.defaultView.getSelection()
     if (!from || !selection || typeof selection.modify !== 'function' || selection.rangeCount === 0) return false
     const was = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
@@ -1007,11 +1024,13 @@ export class TrixBinding {
     // selected is never walked as a caret, whatever the key was: by now
     // it can be another selection than the key left.)
     const selecting = !selection.isCollapsed || extend === true
-    const alone = selecting && fromEnd
+    const alone = selecting && (fromEnd || single)
     const caret = !selecting || alone
     // (the page is not to scroll to where the walk begins)
     const scroll = [view.scrollX, view.scrollY, this.element.scrollLeft, this.element.scrollTop]
     let reached = false
+    // (the line the walk came to)
+    let came = null
     try {
       const index = this.relativeToIndex(from)
       const document = this.composition.document
@@ -1049,6 +1068,14 @@ export class TrixBinding {
             // (and back the way the key came: the browser does not come to the same place from above as from below)
             for (const first of cameDown ? ['backward', 'forward'] : ['forward', 'backward']) {
               selection.modify(caret ? 'move' : 'extend', first, 'line')
+              // (The end of the selection came to the place it began at,
+              // and the browser's column is gone with that: the walk is
+              // done over with a caret, and the selection made
+              // afterwards.)
+              if (!caret && selection.isCollapsed) {
+                selection.setBaseAndExtent(was[0], was[1], was[2], was[3])
+                return this.walkFrom(from, x, now, fromEnd, cameDown, extend, prior, true)
+              }
               const away = this.lineRect(selection, first === 'forward', at.top)
               if (away === null) break
               if (Math.abs(away.top - at.top) < 2) continue
@@ -1071,11 +1098,24 @@ export class TrixBinding {
             if (next === null || Math.abs(next.top - at.top) < 1) break
             at = next
           }
+          came = at
         }
       }
     } catch (e) { reached = false }
-    if (!reached) { try { selection.setBaseAndExtent(was[0], was[1], was[2], was[3]) } catch (e) {} }
-    else if (alone) { try { selection.setBaseAndExtent(was[0], was[1], selection.focusNode, selection.focusOffset) } catch (e) {} }
+    if (!reached) {
+      try { selection.setBaseAndExtent(was[0], was[1], was[2], was[3]) } catch (e) {}
+    } else if (alone) {
+      try {
+        selection.setBaseAndExtent(was[0], was[1], selection.focusNode, selection.focusOffset)
+        // (Off the Mac the end of a selection can come to the place it
+        // began at with a key of its own, and where that is the end of
+        // the line the walk came to, the caret is at that end.)
+        if (selection.isCollapsed && came !== null && !directionless(view)) {
+          const wrap = this.atWrap(selection, true)
+          if (wrap !== null && Math.abs(came.top - wrap.before.top) < 2) this.moveToLineEnd(selection)
+        }
+      } catch (e) {}
+    }
     // (On a Mac, Shift and an arrow never take the end of a selection past
     // the place it began at in one key: it stops there, as a caret, and
     // the next key goes on from it. The walk comes straight from where the
@@ -1085,7 +1125,7 @@ export class TrixBinding {
     // the start of the lower line, where a line ends there, as the
     // browser's key leaves it.)
     let stopped = false
-    if (reached && selecting && selection.isCollapsed) {
+    if (reached && selecting && selection.isCollapsed && directionless(view)) {
       try { selection.removeAllRanges(); selection.collapse(was[0], was[1]); stopped = true } catch (e) {}
     }
     if (reached && selecting && prior !== null && directionless(view)) {

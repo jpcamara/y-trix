@@ -7,7 +7,8 @@
 // without that: each walk is done with the change after everything, with
 // it in the middle, and after everything again, and one whose first and
 // third differ is left out. COLUMN_SEEDS=1,2,3 COLUMN_ROUNDS=30 pick the
-// walks.
+// walks; COLUMN_WIDE=1 has Shift and the left and right arrows among the
+// keys as well.
 import { test, expect } from '@playwright/test'
 import { open, docJSON } from './helpers.js'
 const HTML = '<div>Alpha beta gamma delta epsilon zeta eta theta iota</div><div>ii</div><div>WWWW mmmm llll iiii jjjj tttt ffff</div><ul><li>one item that is long enough</li><li>two</li><li>three is here too, quite long</li></ul><blockquote>quote text that goes on for a while</blockquote><div>middle <strong>line bold</strong> here <em>and italic words</em> end</div><div>x</div><div>last line of the user part, a long one again</div><h1>Heading</h1><div>the last words</div>'
@@ -21,7 +22,7 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
     const wrong = []
     for (let round = 0; round < Number(process.env.COLUMN_ROUNDS || 12); round++) {
       const start = rand(300)
-      const keys = Array.from({ length: 2 + rand(5) }, () => ['ArrowDown', 'ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp'][rand(round % 3 === 0 ? 5 : 3)])
+      const keys = Array.from({ length: 2 + rand(5) }, () => process.env.COLUMN_WIDE ? ['ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp', 'Shift+ArrowRight', 'Shift+ArrowLeft', 'ArrowDown', 'ArrowUp'][rand(8)] : ['ArrowDown', 'ArrowDown', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowUp'][rand(round % 3 === 0 ? 5 : 3)])
       const at = 1 + rand(keys.length - 1)
       const results = []
       for (const timed of [false, true, false]) {
@@ -53,10 +54,8 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
           await page.keyboard.press(keys[k])
           await page.waitForTimeout(40)
           trail.push(await page.evaluate(() => {
-            const s = window.getSelection()
-            const r = document.createRange()
-            r.setStart(s.focusNode, s.focusOffset)
-            const c = r.getClientRects()[0]
+            // (where the moving end is drawn: as the binding finds it, which also knows a place between two elements)
+            const c = window.ytDemo.peers[0].binding.caretRect()
             return JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + '@' + (c ? Math.round(c.left) : '?')
           }))
         }
