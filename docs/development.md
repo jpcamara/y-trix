@@ -122,7 +122,9 @@ selecting with the mouse before the arrows), and the word a double click
 picked, which a Shift and click goes on from (`PICK_ALL=1` for every
 pair of words). `tests/wrap.spec.js` does it for the end of a line in a
 paragraph that goes on in the next: lists of keys from there, and keys
-at random (`WRAP_SEEDS=1,2,3 WRAP_ROUNDS=40`, `WRAP_ALL=1`, `WRAP_WIDE=1`); its header
+at random (`WRAP_SEEDS=1,2,3 WRAP_ROUNDS=40`, `WRAP_ALL=1`, `WRAP_WIDE=1`
+or `2` for more keys that move, `WRAP_EDIT=1` for keys that delete, type,
+undo and redo, where the text has to come out the same as well); its header
 names what is left out and the seeds known to differ.
 
 `tests/drag.spec.js` drags a word to another block with the real mouse

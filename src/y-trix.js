@@ -588,6 +588,12 @@ export class TrixBinding {
     // (and whether the end a selection began at is at a line's end: Firefox, see followLineEnd)
     this.lineEndBegan = false
     this.onDirectionKey = (event) => {
+      // (Trix makes up a press on a toolbar button for a key that has
+      // one. After the one for bold it draws the selection again, as a
+      // range without a direction; after the undo key that undoes nothing
+      // it leaves it as it is.)
+      if (event.type !== 'keydown' && event.isTrusted === false && /^z$/i.test(this.lastKey || '')) return
+      if (event.type === 'keydown') this.lastKey = event.key
       if (event.type !== 'keydown') { this.keySelected = false; this.lineEndKey = false; this.lineEndWas = false; this.lineEndBegan = false; this.draggedBack = false; this.draggedWas = false; return }
       if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
       // (a selection dragged backwards that was put back as a bare range after someone else's change: see setDocumentRemote)
@@ -602,7 +608,8 @@ export class TrixBinding {
       else if (this.keySelected) {
         const place = () => { try { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? this.composition.document.rangeFromLocationRange(l) : null; return r ? r.join() : null } catch (e) { return null } }
         const was = place()
-        setTimeout(() => { if (was === null || place() !== was) this.keySelected = false }, 0)
+        // (not while the place cannot be read: Trix is drawing after its undo key, which undid nothing)
+        setTimeout(() => { const now = place(); if (was === null || (now !== null && now !== was)) this.keySelected = false }, 0)
       }
       // (With Shift at the line's end the key before took the caret to, it does nothing, and in Safari the caret is still at that end. In Chromium it counts as the start of the lower line from then on.)
       this.lineEndKey = (!event.shiftKey || (this.lineEndKey && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent))) && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && !!event.metaKey))
@@ -876,6 +883,8 @@ export class TrixBinding {
         // in Trix alone: left where it was when the step was undone, in
         // front of it, what was typed next came before the words that had
         // just come back.)
+        // (the selection is put back as a range without a direction)
+        this.keySelected = false
         const after = e.type === 'redo' ? this.endOfChange(e) : null
         if (after !== null && this.isFocused()) {
           try { this.editor.setSelectedRange([after, after]) } catch (err) {}

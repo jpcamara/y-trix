@@ -166,7 +166,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   keeps its direction through a key that leaves it as it is (the one
   that copies, the one for bold): the binding had taken any other key
   for the end of it, and after a change the next Shift and arrow moved
-  the wrong end. On a Mac the binding takes for the two arrows as well:
+  the wrong end. Trix makes up a press on a toolbar button for a key
+  that has one: after the one for bold it draws the selection again
+  without a direction, which the binding notes; after the undo key that
+  undoes nothing the selection is as it was. On a Mac the binding takes
+  for the two arrows as well:
   Ctrl and N and Ctrl and P, which are the down and the up arrow there,
   and with Shift and Alt the arrows themselves, which take the end of a
   selection a paragraph up or down in its column (in the first paragraph
