@@ -596,7 +596,14 @@ export class TrixBinding {
       this.lineEndWas = this.lineEndKey
       // (and whether the selection this key finds was made with Shift and the keys: see onGoalKey)
       this.keyWas = this.keySelected
-      this.keySelected = event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)
+      // (A key that leaves the selection as it is, the one that copies
+      // or the one for bold, leaves it its direction too.)
+      if (event.shiftKey && /^(Arrow|Home|End|PageUp|PageDown)/.test(event.key)) this.keySelected = true
+      else if (this.keySelected) {
+        const place = () => { try { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? this.composition.document.rangeFromLocationRange(l) : null; return r ? r.join() : null } catch (e) { return null } }
+        const was = place()
+        setTimeout(() => { if (was === null || place() !== was) this.keySelected = false }, 0)
+      }
       // (With Shift at the line's end the key before took the caret to, it does nothing, and in Safari the caret is still at that end. In Chromium it counts as the start of the lower line from then on.)
       this.lineEndKey = (!event.shiftKey || (this.lineEndKey && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent))) && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && !!event.metaKey))
       if (GECKO.test(this.win.navigator.userAgent)) this.followLineEnd(event)

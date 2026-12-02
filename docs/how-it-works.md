@@ -162,7 +162,11 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   end. Chromium takes the column of an arrow without Shift from where
   the drag ended; a selection dragged backwards is put back as a bare
   range after a change (see below), so the binding notes that and takes
-  the column from its start.
+  the column from its start. A selection made with Shift and the keys
+  keeps its direction through a key that leaves it as it is (the one
+  that copies, the one for bold): the binding had taken any other key
+  for the end of it, and after a change the next Shift and arrow moved
+  the wrong end.
   `tests/column.spec.js` walks at random
   and compares with the same walk without the change. Known there:
   Safari, once in some hundreds of walks, has the break before a block

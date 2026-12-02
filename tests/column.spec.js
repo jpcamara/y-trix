@@ -68,7 +68,8 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
   })
 }
 
-// A selection dragged with the mouse has no end that moves yet, on a Mac:
+// A selection made with the mouse (dragged, clicked and Shift-clicked, or
+// picked with a double or a triple click) has no end that moves yet, on a Mac:
 // Shift and the up arrow take its start up and Shift and the down arrow
 // its end down, whichever way it was dragged, and an arrow without Shift
 // sets out from its start or its end in a column that Chromium takes from
@@ -76,8 +77,8 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
 // Each list of keys is run without a change, and with one before its
 // last key, the one before that, and the first.
 const DRAGGED = [['Shift+ArrowUp', 'Shift+ArrowUp'], ['Shift+ArrowDown', 'Shift+ArrowDown'], ['Shift+ArrowUp', 'Shift+ArrowDown'], ['Shift+ArrowDown', 'Shift+ArrowUp'], ['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown'], ['Shift+ArrowUp', 'ArrowDown'], ['Shift+ArrowDown', 'ArrowUp'], ['Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowDown'], ['Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowUp'], ['Shift+ArrowLeft', 'Shift+ArrowUp'], ['Shift+ArrowRight', 'Shift+ArrowDown'], ['Shift+ArrowUp', 'Shift+ArrowLeft'], ['Shift+ArrowDown', 'Shift+ArrowRight']]
-for (const way of ['forwards', 'backwards']) {
-  test(`trix: the arrows after a selection dragged ${way} with the mouse go the same after someone else's change as without it`, async ({ page }) => {
+for (const way of ['dragged forwards', 'dragged backwards', 'made forwards with a click and Shift and a click', 'made backwards with a click and Shift and a click', 'made with a double click', 'made with a triple click']) {
+  test(`trix: the arrows after a selection ${way} go the same after someone else's change as without it`, async ({ page, browserName }) => {
     test.setTimeout(600000)
     await open(page)
     const wrong = []
@@ -98,12 +99,20 @@ for (const way of ['forwards', 'backwards']) {
           p.editor.setSelectedRange([0, 0])
           return { from, to }
         }, { HTML, a, b })
-        const [from, to] = way === 'forwards' ? [at.from, at.to] : [at.to, at.from]
-        await page.mouse.move(from.x, from.y)
-        await page.mouse.down()
-        await page.mouse.move((from.x + to.x) / 2, to.y, { steps: 3 })
-        await page.mouse.move(to.x, to.y, { steps: 3 })
-        await page.mouse.up()
+        const [from, to] = / forwards/.test(way) ? [at.from, at.to] : [at.to, at.from]
+        if (/^dragged/.test(way)) {
+          await page.mouse.move(from.x, from.y)
+          await page.mouse.down()
+          await page.mouse.move((from.x + to.x) / 2, to.y, { steps: 3 })
+          await page.mouse.move(to.x, to.y, { steps: 3 })
+          await page.mouse.up()
+        } else if (/Shift/.test(way)) {
+          await page.mouse.click(from.x, from.y)
+          await page.waitForTimeout(450)
+          await page.keyboard.down('Shift')
+          await page.mouse.click(to.x, to.y)
+          await page.keyboard.up('Shift')
+        } else await page.mouse.click(at.from.x, at.from.y, { clickCount: /double/.test(way) ? 2 : 3 })
         await page.waitForTimeout(250)
         const trail = [await page.evaluate(() => JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()))]
         for (let k = 0; k < keys.length; k++) {
@@ -120,6 +129,14 @@ for (const way of ['forwards', 'backwards']) {
         trail.push(await page.evaluate(() => window.ytDemo.peers[0].editor.getDocument().toString().indexOf('Z')))
         results[timed] = trail.join(' ')
       }
+      // (the mouse selected something)
+      expect(/^\[(\d+),\1\]/.test(results[0])).toBe(false)
+      // (Left out in Firefox: after a triple click and Shift and the up
+      // arrow, only the break before the paragraph is selected. Once a
+      // script has set that selection again, as after someone else's
+      // change, Firefox alone takes Shift and the up arrow from it but
+      // no longer Shift and the down arrow after that.)
+      if (browserName === 'firefox' && /triple/.test(way) && keys.join(',') === 'Shift+ArrowUp,Shift+ArrowUp,Shift+ArrowDown') continue
       for (const t of [1, 2, 3]) if (results[t] !== undefined && results[0] !== results[t]) wrong.push(`${a}-${b} ${keys.join(',')} (${t})\n   got  ${results[t]}\n   late ${results[0]}`)
     }
     expect(wrong).toEqual([])

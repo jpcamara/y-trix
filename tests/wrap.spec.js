@@ -21,7 +21,9 @@ const LISTS = [['END', 'ArrowDown', 'END'], ['END', 'ArrowDown', 'ArrowDown', 'E
   // (the column an arrow without Shift takes from a selection the left and right arrows made)
   ['Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowDown', 'ArrowDown'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowDown', 'ArrowDown'],
   // (a key that does nothing leaves the column, also when the change came before it)
-  ['END', 'ArrowUp', 'ArrowUp', 'HOME', 'ArrowDown'], ['END', 'ArrowUp', 'Shift+ArrowUp', 'HOME', 'ArrowDown'], ['END', 'ArrowUp', 'Shift+ArrowUp', 'ArrowLeft', 'ArrowDown']]
+  ['END', 'ArrowUp', 'ArrowUp', 'HOME', 'ArrowDown'], ['END', 'ArrowUp', 'Shift+ArrowUp', 'HOME', 'ArrowDown'], ['END', 'ArrowUp', 'Shift+ArrowUp', 'ArrowLeft', 'ArrowDown'],
+  // (a key that leaves the selection as it is, the one that copies, leaves it its direction)
+  ['Shift+ArrowDown', 'Shift+ArrowDown', 'COPY', 'Shift+ArrowUp'], ['ArrowDown', 'ArrowDown', 'Shift+ArrowUp', 'Shift+ArrowUp', 'COPY', 'Shift+ArrowDown'], ['Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'COPY', 'Shift+ArrowLeft'], ['ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft', 'COPY', 'Shift+ArrowRight']]
 // (Firefox: only a change before the last key, and not when that key is an arrow up or down)
 const firefoxLeavesOut = (keys, t) => t !== 1 || /Arrow(Up|Down)$/.test(keys[keys.length - 1])
 test('trix: the keys from the end of a line of a long paragraph go the same after someone else\'s change as without it', async ({ page, browserName }) => {
@@ -47,7 +49,7 @@ test('trix: the keys from the end of a line of a long paragraph go the same afte
           await page.evaluate(() => { const y = window.ytDemo.peers[1].doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() })
           await page.waitForTimeout(80)
         }
-        await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home'))
+        await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home').replace('COPY', mac ? 'Meta+c' : 'Control+c'))
         await page.waitForTimeout(70)
         trail.push(await page.evaluate(() => { const s = window.getSelection(); const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.setEnd(s.anchorNode, s.anchorOffset); return JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + (r.collapsed ? '' : '<') }))
       }
@@ -94,7 +96,7 @@ for (const seed0 of (process.env.WRAP_SEEDS || '1').split(',').map(Number)) test
           await page.evaluate(() => { const y = window.ytDemo.peers[1].doc.getText('trix'); const at = y.toString().indexOf('remote pa') + 9; y.insert(at, 'RR'); window.ytDemo.syncAll(); y.delete(at, 2); window.ytDemo.syncAll() })
           await page.waitForTimeout(80)
         }
-        await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home'))
+        await page.keyboard.press(keys[k].replace('END', mac ? 'Meta+ArrowRight' : 'End').replace('HOME', mac ? 'Meta+ArrowLeft' : 'Home').replace('COPY', mac ? 'Meta+c' : 'Control+c'))
         await page.waitForTimeout(70)
         trail.push(await page.evaluate(() => { const s = window.getSelection(); const r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.setEnd(s.anchorNode, s.anchorOffset); return JSON.stringify(window.ytDemo.peers[0].editor.getSelectedRange()) + (r.collapsed ? '' : '<') }))
       }
