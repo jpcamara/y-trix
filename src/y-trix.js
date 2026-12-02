@@ -608,8 +608,7 @@ export class TrixBinding {
       else if (this.keySelected) {
         const place = () => { try { const l = this.controller.selectionManager.getLocationRange({ strict: false }); const r = l ? this.composition.document.rangeFromLocationRange(l) : null; return r ? r.join() : null } catch (e) { return null } }
         const was = place()
-        // (not while the place cannot be read: Trix is drawing after its undo key, which undid nothing)
-        setTimeout(() => { const now = place(); if (was === null || (now !== null && now !== was)) this.keySelected = false }, 0)
+        setTimeout(() => { if (was === null || place() !== was) this.keySelected = false }, 0)
       }
       // (With Shift at the line's end the key before took the caret to, it does nothing, and in Safari the caret is still at that end. In Chromium it counts as the start of the lower line from then on.)
       this.lineEndKey = (!event.shiftKey || (this.lineEndKey && !/Chrom(e|ium)\//.test(this.win.navigator.userAgent))) && !event.altKey && (event.key === 'End' || (event.key === 'ArrowRight' && !!event.metaKey))
@@ -2199,6 +2198,8 @@ export class TrixBinding {
     const saved = !focused && domSel.rangeCount > 0 ? domSel.getRangeAt(0).cloneRange() : null
     // (and which way it runs: a range alone would turn a selection made backwards around)
     const ends = saved ? [domSel.anchorNode, domSel.anchorOffset, domSel.focusNode, domSel.focusOffset] : null
+    // (whether each end of the selection is in a text: see below, where it is put back)
+    const inText = domSel.rangeCount > 0 ? [!!domSel.anchorNode && domSel.anchorNode.nodeType === 3, !!domSel.focusNode && domSel.focusNode.nodeType === 3] : [false, false]
     // (the selection is in this editor, though the keyboard is elsewhere)
     const left = !focused && this.selectionInside()
     // A selection made from its end to its start (Shift and the left arrow):
@@ -2391,6 +2392,28 @@ export class TrixBinding {
         }
       } catch (e) {}
       // (its ends the other way round, if it was not put back from its end to its start)
+      // (Firefox: an end of a selection that was in a text is in a text
+      // again. Trix puts the start of a block before the block's text,
+      // in the element, and typed over a selection that begins there,
+      // Firefox leaves a space the block begins with where it is: a
+      // selection made backwards to the block's start, with its end in
+      // the text, lost that space when it was typed over, and after
+      // someone else's change kept it.)
+      try {
+        if (GECKO.test(win.navigator.userAgent) && domSel.rangeCount > 0 && !domSel.isCollapsed && !overBreak) {
+          const into = (node, offset, was) => {
+            if (!was || !node || node.nodeType !== 1) return [node, offset]
+            const next = node.childNodes[offset]
+            if (next && next.nodeType === 3) return [next, 0]
+            const last = node.childNodes[offset - 1]
+            if (last && last.nodeType === 3) return [last, last.length]
+            return [node, offset]
+          }
+          const a = into(domSel.anchorNode, domSel.anchorOffset, inText[0])
+          const f = into(domSel.focusNode, domSel.focusOffset, inText[1])
+          if (a[0] !== domSel.anchorNode || f[0] !== domSel.focusNode) domSel.setBaseAndExtent(a[0], a[1], f[0], f[1])
+        }
+      } catch (e) {}
       if (overBreak) this.placeOverBreak(domSel, backwards && !(this.keySelected || !directionless(win)) ? [overBreak[1], overBreak[0]] : overBreak)
       if (inMark && sel[0] === sel[1]) this.placeInMark(domSel, inMark, sel[0])
       if (lineEnd) this.placeAtLineEnd(domSel)
