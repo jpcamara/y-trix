@@ -77,12 +77,14 @@ for (const seed0 of (process.env.COLUMN_SEEDS || '1,2').split(',').map(Number)) 
 // Each list of keys is run without a change, and with one before its
 // last key, the one before that, and the first.
 const DRAGGED = [['Shift+ArrowUp', 'Shift+ArrowUp'], ['Shift+ArrowDown', 'Shift+ArrowDown'], ['Shift+ArrowUp', 'Shift+ArrowDown'], ['Shift+ArrowDown', 'Shift+ArrowUp'], ['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown'], ['Shift+ArrowUp', 'ArrowDown'], ['Shift+ArrowDown', 'ArrowUp'], ['Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowDown'], ['Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowUp'], ['Shift+ArrowLeft', 'Shift+ArrowUp'], ['Shift+ArrowRight', 'Shift+ArrowDown'], ['Shift+ArrowUp', 'Shift+ArrowLeft'], ['Shift+ArrowDown', 'Shift+ArrowRight']]
-for (const way of ['dragged forwards', 'dragged backwards', 'made forwards with a click and Shift and a click', 'made backwards with a click and Shift and a click', 'made with a double click', 'made with a triple click']) {
+// (COLUMN_ALL=1: a click and Shift and a click, and a triple click, as well)
+for (const way of ['dragged forwards', 'dragged backwards', 'made with a double click'].concat(process.env.COLUMN_ALL ? ['made forwards with a click and Shift and a click', 'made backwards with a click and Shift and a click', 'made with a triple click'] : [])) {
   test(`trix: the arrows after a selection ${way} go the same after someone else's change as without it`, async ({ page, browserName }) => {
     test.setTimeout(600000)
     await open(page)
     const wrong = []
-    for (const [a, b] of [['here', 'italic'], ['WWWW', 'llll']]) for (const keys of DRAGGED) {
+    // (COLUMN_ALL=1: a second pair of words, in other lines)
+    for (const [a, b] of process.env.COLUMN_ALL ? [['here', 'italic'], ['WWWW', 'llll']] : [['WWWW', 'llll']]) for (const keys of DRAGGED) {
       const results = []
       for (const timed of [0, 1, 2, 3]) {
         if (timed > keys.length) continue
