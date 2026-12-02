@@ -723,6 +723,12 @@ export class TrixBinding {
           if (this.keepColumn(goal.x, from, goal.from, goal.fromEnd, landed, met, prior)) goal.broken = false
           const end = this.caretRect()
           if (end !== null && landed !== null && goal.line !== null) goal.line = { left: end.left, top: landed.top, bottom: landed.bottom, height: landed.height }
+          // (come to the place the selection began at: the lower line, where a line ends there. See walkFrom.)
+          const after = this.win.getSelection()
+          if (event.shiftKey && began !== null && after && after.isCollapsed) {
+            const lower = this.atWrap(after, true)
+            if (lower !== null) goal.line = { left: lower.after.left, top: lower.after.top, bottom: lower.after.bottom, height: lower.after.height }
+          }
         } catch (e) {}
       }, 0)
     }
@@ -1046,7 +1052,13 @@ export class TrixBinding {
     // the next key goes on from it. The walk comes straight from where the
     // user set out and does not stop, so it is stopped here: `prior` is
     // the selection the key was pressed on.)
+    // (And where the walk itself came to that place, the caret is at
+    // the start of the lower line, where a line ends there, as the
+    // browser's key leaves it.)
     let stopped = false
+    if (reached && selecting && selection.isCollapsed) {
+      try { selection.removeAllRanges(); selection.collapse(was[0], was[1]); stopped = true } catch (e) {}
+    }
     if (reached && selecting && prior !== null && directionless(view)) {
       try {
         // (asked of the page: Trix has not heard of the walk yet)
