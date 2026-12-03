@@ -1021,11 +1021,15 @@ export class TrixBinding {
     const selection = this.element.ownerDocument.defaultView.getSelection()
     if (!selection || selection.rangeCount === 0 || !this.element.contains(selection.focusNode) || !this.element.contains(selection.anchorNode)) return null
     const range = this.element.ownerDocument.createRange()
-    // (`end`: the start or the end of the selection, whichever way it was made)
-    if (end === 'start' || end === 'end') {
-      const all = selection.getRangeAt(0)
-      if (end === 'start') range.setStart(all.startContainer, all.startOffset); else range.setStart(all.endContainer, all.endOffset)
-    } else range.setStart(selection.focusNode, selection.focusOffset)
+    // (WebKit can still say where the selection was in a text that has
+    // since become shorter, a place the range does not take: no caret then)
+    try {
+      // (`end`: the start or the end of the selection, whichever way it was made)
+      if (end === 'start' || end === 'end') {
+        const all = selection.getRangeAt(0)
+        if (end === 'start') range.setStart(all.startContainer, all.startOffset); else range.setStart(all.endContainer, all.endOffset)
+      } else range.setStart(selection.focusNode, selection.focusOffset)
+    } catch (e) { return null }
     range.collapse(true)
     let rect = range.getClientRects()[0]
     if (!rect) {
