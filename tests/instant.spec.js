@@ -56,3 +56,60 @@ for (const action of ['cut', 'paste plain', 'paste html', 'paste real']) for (co
     expect(page.debugFailures).toEqual([])
   })
 }
+
+// A letter typed, a selection made and left again, all before the next
+// frame, and then someone else's change: Trix draws a letter typed at the
+// next frame, and until then the binding did not tell it that the selection
+// had moved (the page is not what Trix's document says while a letter waits
+// to be drawn). But the key for bold draws at once, and after it the page is
+// what the document says: the arrow key that left the selection was not
+// heard of, the change put the selection back, and the next letter typed
+// replaced the line. (Frames are held here to make that instant last, and
+// the same keys without the change say what Trix does by itself.)
+for (const how of ['bold key', 'bold button', 'no format']) {
+  test(`trix: a selection left with an arrow key in the frame a typed letter is drawn in stays left after a change from someone else (${how})`, async ({ page }) => {
+    const run = async (change) => {
+      await open(page)
+      await page.evaluate(() => { const { editor, element } = window.ytDemo.peers[0]; element.focus(); editor.loadHTML('<div>First line</div><div>Second paragraph here</div>') })
+      await converge(page)
+      await page.evaluate((change) => {
+        const { editor, element } = window.ytDemo.peers[0]
+        const end = editor.getDocument().toString().indexOf('here') + 4
+        editor.setSelectedRange([end, end])
+        // someone else types in the first line, the moment the arrow key is let go
+        element.addEventListener('keyup', (event) => {
+          if (event.key !== 'ArrowLeft' || event.shiftKey || window.did) return
+          window.did = true
+          if (!change) return
+          const p = window.ytDemo.peers[1]
+          p.doc.transact(() => p.doc.getText('trix').insert(2, 'AAA'), 'a peer')
+          window.ytDemo.syncAll()
+        }, { capture: true })
+      }, change)
+      await page.waitForTimeout(250)
+      // no frame is drawn from here on
+      await page.evaluate(() => {
+        const real = window.requestAnimationFrame
+        const held = []
+        let id = 1e9
+        window.requestAnimationFrame = (fn) => { held.push(fn); return id++ }
+        window.frames = () => { window.requestAnimationFrame = real; for (const fn of held) real(fn) }
+      })
+      await page.keyboard.type('x')
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+ArrowLeft' : 'Shift+Home')
+      if (how === 'bold key') await page.keyboard.press(`${mod}+b`)
+      if (how === 'bold button') await page.locator('trix-toolbar [data-trix-attribute=bold]').first().click()
+      await page.keyboard.press('ArrowLeft')
+      expect(await page.evaluate(() => window.did)).toBe(true)
+      await page.keyboard.type('Z')
+      await page.evaluate(() => window.frames())
+      await converge(page)
+      expect(await consistent(page)).toEqual([true, true])
+      expect(await rendered(page)).toEqual([true, true])
+      return text(page, 0)
+    }
+    const alone = await run(false)
+    expect(alone).toContain('Second paragraph here')
+    expect((await run(true)).replace('AAA', '')).toBe(alone)
+  })
+}

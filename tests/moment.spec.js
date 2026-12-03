@@ -37,7 +37,7 @@ for (const wild of [false, true]) {
       await open(page)
       // (nothing travels by itself: the test hands the changes over)
       await page.uncheck('#online')
-      await page.evaluate(({ s, wild }) => {
+      await page.evaluate(({ s, wild, trace }) => {
         const [mine, other] = window.ytDemo.peers
         const Y = window.ytDemo.Y
         let seed = s
@@ -45,6 +45,20 @@ for (const wild of [false, true]) {
         let next = 0x6e00
         window.theirs = []
         window.moments = {}
+        // (MOMENT_TRACE: the last things that happened, for the report of a character gone)
+        window.rec = []
+        const held = new Set()
+        const note = (what) => {
+          const sel = window.getSelection()
+          const at = (node, offset) => node ? `${node.nodeType === 3 ? JSON.stringify(node.data.slice(0, 12)) : node.nodeName}@${offset}` : '-'
+          window.rec.push(`${Math.round(performance.now())} ${what} | editor ${mine.editor.getDocument().getLength()} y ${mine.doc.getText('trix').length} sel ${at(sel.anchorNode, sel.anchorOffset)}..${at(sel.focusNode, sel.focusOffset)}`)
+          // (a character of the user's that the editor held and holds no more)
+          if (window.goneAt === undefined) {
+            const now = mine.editor.getDocument().toString()
+            for (const ch of held) if (!now.includes(ch)) { window.goneAt = window.rec.length - 1; window.goneChar = ch }
+            for (const ch of now) if (ch >= '\u4e00' && ch < '\u6e00') held.add(ch)
+          }
+        }
         // the other person does something, in their own document
         const edit = () => {
           const t = other.doc.getText('trix')
@@ -61,6 +75,7 @@ for (const wild of [false, true]) {
           }, 'a peer')
         }
         const hand = (name) => {
+          if (trace) note('HAND ' + name)
           edit()
           window.moments[name] = (window.moments[name] || 0) + 1
           Y.applyUpdate(mine.doc, Y.encodeStateAsUpdate(other.doc, Y.encodeStateVector(mine.doc)), 'remote')
@@ -70,6 +85,7 @@ for (const wild of [false, true]) {
           document.addEventListener(type, (event) => {
             if (type !== 'selectionchange' && !mine.element.contains(event.target)) return
             if (window.momentsOff) return
+            if (trace) note(`${type} ${event.key || event.inputType || ''} ${event.data || ''}`)
             const r = rand(12)
             // (not inside an input event itself: no network brings a change in the middle of the browser's own handling of a key)
             if (r === 0 && ['keydown', 'keyup', 'mousedown', 'mouseup', 'selectionchange'].includes(type)) hand('before ' + type)
@@ -78,7 +94,7 @@ for (const wild of [false, true]) {
             else if (r === 3) setTimeout(() => hand('soon after ' + type), rand(30))
           }, true)
         }
-      }, { s: 1 + rand(2147483000), wild })
+      }, { s: 1 + rand(2147483000), wild, trace: !!(process.env.MOMENT_TRACE || process.env.MOMENT_REC) })
       const typed = []
       let next = 0x4e00
       const log = []
@@ -220,7 +236,7 @@ for (const wild of [false, true]) {
         if (process.env.MOMENT_TRACE && !wild) {
           const now = await text(page, 0)
           const gone = typed.filter((ch) => !now.includes(ch))
-          if (gone.length > 0) { console.log('GONE', seed0, 'after step', step, JSON.stringify(log.slice(-4)), gone.join(''), JSON.stringify(await page.evaluate(() => window.moments)), '| now', JSON.stringify(now.slice(0, 300))); break }
+          if (gone.length > 0) { console.log('GONE', seed0, 'after step', step, JSON.stringify(log.slice(-4)), gone.join(''), JSON.stringify(await page.evaluate(() => window.moments)), '| now', JSON.stringify(now.slice(0, 300)), '\n' + (await page.evaluate(() => window.rec.join('\n') + '\nBINDING\n' + window.ytDemo.peers[0].binding.trace.join('\n')))); break }
         }
       }
       await page.waitForTimeout(150)
@@ -234,6 +250,13 @@ for (const wild of [false, true]) {
       if (!wild) {
         const lost = typed.concat(theirs).filter((ch) => count(ch) === 0)
         if (lost.length > 0) console.log('MOMENT', seed0, 'lost', lost.join(''), JSON.stringify(await page.evaluate(() => window.moments)), JSON.stringify(log))
+        if (lost.length > 0 && process.env.MOMENT_REC) {
+          console.log(await page.evaluate((lost) => {
+            const rec = window.rec
+            let k = window.goneAt !== undefined ? window.goneAt : rec.findIndex((line) => line.includes('keydown ' + lost[0]))
+            return `REC gone at ${window.goneAt} (${window.goneChar}), around ${k}\n` + rec.slice(Math.max(0, k - 70), k + 30).join('\n') + '\nBINDING\n' + window.ytDemo.peers[0].binding.trace.join('\n')
+          }, lost))
+        }
         expect(lost, 'characters typed that are gone').toEqual([])
       }
       // (the test is only worth something if changes did come at those moments)

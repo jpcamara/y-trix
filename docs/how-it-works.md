@@ -279,7 +279,12 @@ This format is what other programs see when they read the `Y.Text`: a server tha
   before a remote change is drawn Trix is told of the page's selection
   the way its own listener would tell it (`hearSelection`), unless it is
   in the middle of a key, a render it has put off, or an input method's
-  composition.
+  composition. A render put off is a letter typed that is drawn at the
+  next frame, and Trix has noted where the caret goes then; that note is
+  what the binding goes by. But once a key that types nothing has come
+  after the letter (an arrow key that leaves a selection, all within
+  that frame), the note is out of date: Trix is told of the page's
+  selection then too, and the note is left aside.
 - A selection made backwards (Shift and the left arrow) is put back
   backwards after a remote change, in this editor and when the selection
   is somewhere else on the page. A range alone runs forwards, and the next

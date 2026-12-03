@@ -843,6 +843,15 @@ export class TrixBinding {
     this.onGoalEnd = () => { this.goal = null }
     element.addEventListener('keydown', this.onGoalKey, true)
     for (const type of ['mousedown', 'beforeinput', 'blur']) element.addEventListener(type, this.onGoalEnd, true)
+    // A key that was not followed by anything typed (an arrow key, the key
+    // for bold) since Trix last changed its document for something typed:
+    // the selection may have moved since. See hearSelection.
+    this.movedSinceInput = false
+    this.onMovedKey = (event) => {
+      if (event.type !== 'keydown') this.movedSinceInput = false
+      else if (!['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(event.key)) this.movedSinceInput = true
+    }
+    for (const type of ['keydown', 'beforeinput', 'compositionstart']) element.addEventListener(type, this.onMovedKey, true)
     this.win = element.ownerDocument.defaultView
     // (and if the button came up where no mouseup says so: a menu opening, the next move without it, or the window losing the focus)
     for (const type of ['mouseup', 'dragend', 'drop', 'blur']) this.win.addEventListener(type, this.onMouseUp, true)
@@ -963,13 +972,20 @@ export class TrixBinding {
    * while it is in the middle of something of its own (a key it is
    * handling, a render it has put off, an input method at work): the page
    * is not what its document says then.
+   * (A render put off is the letter just typed, drawn at the next frame,
+   * and Trix has noted where the caret goes then. But a key that moves the
+   * selection can come before that frame, an arrow key that leaves a
+   * selection made after the letter: Trix's own listener hears of that
+   * while the render waits, and so does this. Not told, Trix had the
+   * selection the arrow key left, the change put it back on the page, and
+   * the next letter replaced it.)
    */
   hearSelection () {
     try {
       const manager = this.controller.selectionManager
       const input = this.controller.inputController
       if (!manager || manager.paused || manager.lockedLocationRange || this.controller.handlingInput) return
-      if (input && (input.scheduledRender || (typeof input.isComposing === 'function' && input.isComposing()))) return
+      if (input && ((input.scheduledRender && !this.movedSinceInput) || (typeof input.isComposing === 'function' && input.isComposing()))) return
       if (this.composing || !this.isFocused()) return
       if (typeof manager.selectionDidChange === 'function') manager.selectionDidChange()
     } catch (e) {}
@@ -1422,7 +1438,9 @@ export class TrixBinding {
       // that came before the frame left the caret a place too far on, and
       // what was typed next landed behind the following letter.
       const asked = this.controller.requestedLocationRange
-      if (asked && this.controller.compositionRevisionWhenLocationRangeRequested === this.composition.revision && !(manager && manager.lockedLocationRange) && !this.composing) {
+      // (Not when a key that moves the selection came after: the caret is
+      // no longer where Trix was going to put it.)
+      if (asked && !this.movedSinceInput && this.controller.compositionRevisionWhenLocationRangeRequested === this.composition.revision && !(manager && manager.lockedLocationRange) && !this.composing) {
         const to = this.composition.document.rangeFromLocationRange(asked)
         if (to && typeof to[0] === 'number' && typeof to[1] === 'number') return to
       }
@@ -3181,6 +3199,7 @@ export class TrixBinding {
     for (const type of ['input', 'keyup', 'mouseup', 'focusin']) this.element.ownerDocument.removeEventListener(type, this.onFieldEvent, true)
     this.element.removeEventListener('mousedown', this.onMouseDown)
     this.element.removeEventListener('keydown', this.onGoalKey, true)
+    for (const type of ['keydown', 'beforeinput', 'compositionstart']) this.element.removeEventListener(type, this.onMovedKey, true)
     for (const type of ['mousedown', 'keydown', 'blur']) this.element.removeEventListener(type, this.onPick, true)
     this.element.removeEventListener('mouseup', this.onLineEndClick)
     this.win.removeEventListener('mouseup', this.onPick, true)

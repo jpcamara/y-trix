@@ -93,7 +93,11 @@ in the very next task after it, and before the next frame is drawn, while
 the user types, moves, clicks, selects and formats with the real keyboard
 and mouse (`MOMENT_SEEDS=1,2,3 MOMENT_STEPS=120`, `MOMENT_TRACE=1`). The
 same counting of characters as in `tests/two.spec.js` says whether one was
-lost. Without `hearSelection` every run of it loses some. The user in it
+lost. `MOMENT_REC=1` keeps a record in the page of every event and every
+change handed over, and prints the part of it around the instant a
+character went missing: unlike `MOMENT_TRACE` it asks the page nothing
+between the steps, and so leaves their timing alone (a loss seen once in
+a few hundred runs was not seen at all with `MOMENT_TRACE`). Without `hearSelection` every run of it loses some. The user in it
 also pastes (plain text, formats, blocks), cuts and, in Chromium, types
 through an input method.
 
